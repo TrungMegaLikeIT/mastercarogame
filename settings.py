@@ -1,47 +1,32 @@
-# ==================================
-# DISPLAY SETTINGS
-# ==================================
+"""Central game configuration (all tunables live here)."""
 
-WINDOW_WIDTH = 1000
-WINDOW_HEIGHT = 800
-
-WINDOW_TITLE = "Caro Game"
-
-FULLSCREEN = False
+# --- Display ---
+WINDOW_TITLE = "Caro"
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 720
 FPS = 60
+FULLSCREEN = False
 
-BACKGROUND_COLOR = (240, 217, 181)
-
-# ==================================
-# UI SETTINGS
-# ==================================
-
-FONT_NAME = None  # None = default system font
-FONT_SIZE = 28
-
-BUTTON_WIDTH = 220
-BUTTON_HEIGHT = 60
+# --- UI (sizes come from the caro/caro-assets images) ---
+BUTTON_WIDTH = 340
+BUTTON_HEIGHT = 96
 BUTTON_GAP = 24
 BUTTON_MARGIN = 24
+FONT_FILE = "caro/caro-assets/fonts/Kenney Future.ttf"
+FONT_SIZE = 32
+CAPTION_FONT_SIZE = 20
+TEXT_COLOR = (0, 0, 0)
+CAPTION_COLOR = (200, 200, 205)
+DISABLED_TEXT_COLOR = (170, 170, 180)
+HOVER_BRIGHTNESS = 40
+TEXTBOX_WIDTH = 420
+TEXTBOX_HEIGHT = 96
+TEXTBOX_INSET = 16
+USERNAME_GAP = 40
+MAX_USERNAME_LENGTH = 24
 
-BUTTON_COLOR = (70, 130, 180)
-BUTTON_HOVER_COLOR = (110, 160, 210)
-BUTTON_BORDER_COLOR = (30, 50, 80)
-BUTTON_TEXT_COLOR = (255, 255, 255)
-
-# ==================================
-# GAME SETTINGS
-# ==================================
-
-BOARD_MARGIN = 24
-BOARD_CELL_SIZE = 32
+# --- Game ---
+BOARD_MARGIN = 16
+BOARD_CELL_SIZE = 36
 BOARD_ROWS = 15
 BOARD_COLS = 15
-
-BOARD_COLOR = (80, 50, 30)
-BOARD_GRID_COLOR = (40, 25, 15)
-
-WIN_LENGTH = 5
-
-PLAYER_X_COLOR = (20, 20, 20)
-PLAYER_O_COLOR = (220, 40, 40)

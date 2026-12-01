@@ -35,10 +35,7 @@ class App:
         return surface
 
     def navigate(self, target):
-        if target == ScreenState.START:
-            # Leaving the game for good (Home or Back to Start): fresh board.
-            self.screens[ScreenState.GAME].reset()
-        elif target == ScreenState.SETTINGS:
+        if target == ScreenState.SETTINGS:
             # self.state is the screen we are coming from.
             self.screens[ScreenState.SETTINGS] = SettingScreen(
                 self.navigate, self.state

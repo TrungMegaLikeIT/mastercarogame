@@ -1,14 +1,17 @@
 import pygame
 
+import assets
 import settings
 
 
 class Screen:
-    """Base class for every screen: owns sprites, event, update and drawing."""
+    """Base class for every screen: owns sprites, events, update and render."""
 
     def __init__(self):
         self.sprites = pygame.sprite.LayeredUpdates()
         self._laid_out_size = None
+        self._background = None
+        self._background_size = None
 
     def layout(self, surface):
         """(Re)position sprites whenever the surface size changes."""
@@ -20,9 +23,6 @@ class Screen:
     def arrange(self, surface):
         """Position this screen's sprites for the given surface."""
 
-    def reset(self):
-        """Restore this screen to its initial state (no-op by default)."""
-
     def handle_event(self, event):
         for sprite in self.sprites:
             handler = getattr(sprite, "handle_event", None)
@@ -33,5 +33,15 @@ class Screen:
         self.sprites.update()
 
     def render(self, surface):
-        surface.fill(settings.BACKGROUND_COLOR)
+        surface.blit(self.background(surface), (0, 0))
         self.sprites.draw(surface)
+
+    def background(self, surface):
+        """The menu background, scaled (and cached) for each surface size."""
+        size = surface.get_size()
+        if size != self._background_size:
+            self._background = pygame.transform.smoothscale(
+                assets.load("board", "board_bg.png"), size
+            )
+            self._background_size = size
+        return self._background
