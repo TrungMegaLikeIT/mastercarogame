@@ -14,8 +14,8 @@ import pygame
 pygame.init()
 pygame.font.init()
 
-import settings
-import config
+import settings as settings
+import config as config
 from app import App
 from states import ScreenState
 

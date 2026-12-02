@@ -1,4 +1,4 @@
-import settings
+import settings as settings
 from screen import Screen
 from Button import Button
 from board import Board

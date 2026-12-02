@@ -1,9 +1,9 @@
-import settings
+import settings as settings
 from screen import Screen
 from Button import Button
 from TextBox import TextBox
 from states import ScreenState
-import config
+import config as config
 
 
 class SettingScreen(Screen):

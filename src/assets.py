@@ -8,9 +8,8 @@ import os
 import pygame
 
 ASSETS_DIR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "caro", "caro-assets"
+    os.path.dirname(os.path.abspath(__file__)), "..", "caro", "caro-assets"
 )
-
 _images = {}
 
 

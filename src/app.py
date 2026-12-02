@@ -1,6 +1,6 @@
 import pygame
 
-import settings
+import settings as settings
 from states import ScreenState
 from startScreen import StartScreen
 from settingScreen import SettingScreen

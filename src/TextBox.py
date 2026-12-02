@@ -1,8 +1,8 @@
 import pygame
 
-import assets
-import config
-import settings
+import assets as assets
+import config as config
+import settings as settings
 
 CAPTION = "Username"
 
