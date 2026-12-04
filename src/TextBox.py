@@ -139,53 +139,53 @@ class TextBox(pygame.sprite.Sprite):
             self._redraw()
             return
         if mod & pygame.KMOD_CTRL:
-            if key == pygame.K_z:
-                if shift:
+            match key:
+                case pygame.K_z:
+                    self.redo() if shift else self.undo()
+                case pygame.K_y:
                     self.redo()
-                else:
-                    self.undo()
-            elif key == pygame.K_y:
-                self.redo()
-            elif key == pygame.K_a:
-                self.anchor = 0
-                self.caret = len(self.text)
-                self._redraw(cursor=True)
-            elif key == pygame.K_c:
-                self.copy()
-            elif key == pygame.K_x:
-                self.cut()
-            elif key == pygame.K_v:
-                self.paste()
-            elif key == pygame.K_BACKSPACE:
-                self.delete_word_back()
-            elif key == pygame.K_DELETE:
-                self.delete_word_forward()
-            elif key == pygame.K_LEFT:
-                self.move_word(-1, shift)
-            elif key == pygame.K_RIGHT:
-                self.move_word(1, shift)
-            elif key == pygame.K_HOME:
-                self.move_to(0, shift)
-            elif key == pygame.K_END:
-                self.move_to(len(self.text), shift)
+                case pygame.K_a:
+                    self.anchor = 0
+                    self.caret = len(self.text)
+                    self._redraw(cursor=True)
+                case pygame.K_c:
+                    self.copy()
+                case pygame.K_x:
+                    self.cut()
+                case pygame.K_v:
+                    self.paste()
+                case pygame.K_BACKSPACE:
+                    self.delete_word_back()
+                case pygame.K_DELETE:
+                    self.delete_word_forward()
+                case pygame.K_LEFT:
+                    self.move_word(-1, shift)
+                case pygame.K_RIGHT:
+                    self.move_word(1, shift)
+                case pygame.K_HOME:
+                    self.move_to(0, shift)
+                case pygame.K_END:
+                    self.move_to(len(self.text), shift)
             return
-        if key == pygame.K_LEFT:
-            self.move_caret(-1, shift)
-        elif key == pygame.K_RIGHT:
-            self.move_caret(1, shift)
-        elif key == pygame.K_HOME:
-            self.move_to(0, shift)
-        elif key == pygame.K_END:
-            self.move_to(len(self.text), shift)
-        elif key == pygame.K_BACKSPACE:
-            if self.backspace():
-                self._start_repeat(key)
-        elif key == pygame.K_DELETE:
-            if self.delete_forward():
-                self._start_repeat(key)
-        elif key == pygame.K_TAB:
-            self._insert(" " * settings.TAB_SPACES)
-        elif event.unicode and event.unicode.isprintable():
+
+        match key:
+            case pygame.K_LEFT:
+                self.move_caret(-1, shift)
+            case pygame.K_RIGHT:
+                self.move_caret(1, shift)
+            case pygame.K_HOME:
+                self.move_to(0, shift)
+            case pygame.K_END:
+                self.move_to(len(self.text), shift)
+            case pygame.K_BACKSPACE:
+                if self.backspace():
+                    self._start_repeat(key)
+            case pygame.K_DELETE:
+                if self.delete_forward():
+                    self._start_repeat(key)
+            case pygame.K_TAB:
+                self._insert(" " * settings.TAB_SPACES)
+        if event.unicode and event.unicode.isprintable(): # unicode not work so much
             self._insert(event.unicode)
 
     # -- caret and selection ---------------------------------------------

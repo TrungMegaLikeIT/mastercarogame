@@ -426,7 +426,162 @@ stateDiagram-v2
     Data --> None : New Game (start_new)
 ```
 
-## 12. Bảng tra nhanh
+## 12. Ô nhập chữ (`TextBox`)
+
+`TextBox` dùng cho **tên người chơi** (Settings) và **tên file** (Save As / Rename). Nó hoạt động
+như một editor nhỏ: caret, vùng chọn, clipboard, undo/redo, cuộn ngang và giữ phím để xoá nhanh.
+
+Hằng số liên quan (`settings.py`): `TAB_SPACES = 4`, `REPEAT_DELAY_MS = 350`,
+`REPEAT_INTERVAL_MS = 45`, `UNDO_LIMIT = 50`, `CARET_BLINK_MS = 500`, `SELECTION_COLOR`.
+
+### 12.1 Focus và vùng chọn
+
+```mermaid
+stateDiagram-v2
+    [*] --> Blurred
+    Blurred --> Focused : click trong ô, activate()
+    Focused --> Blurred : Enter, click ra ngoài, set_editable(False)
+
+    state Focused {
+        [*] --> Caret
+        Caret --> Selection : Shift+←/→, Ctrl+Shift+←/→, Shift+Home/End, Ctrl+A, double-click, Shift+click, kéo chuột
+        Selection --> Caret : click một lần, phím ← hoặc →
+        Selection --> Selection : gõ ký tự → thay thế vùng chọn
+    }
+
+    note right of Focused
+        Ô read-only (Settings mở từ GAME)
+        không nhận focus khi click.
+    end note
+```
+
+### 12.2 Xử lý bàn phím (`_on_key`)
+
+```mermaid
+flowchart TD
+    A["KEYDOWN khi focused"] --> B{"Return?"}
+    B -- đúng --> B1["defocus"]
+    B -- sai --> C{"Giữ Ctrl?"}
+    C -- đúng --> D{"match key"}
+    D -- "Z" --> D1["undo"]
+    D -- "Shift+Z / Y" --> D2["redo"]
+    D -- "A" --> D3["chọn toàn bộ"]
+    D -- "C / X" --> D4["copy / cut"]
+    D -- "V" --> D5["paste"]
+    D -- "Backspace" --> D6["xoá từ phía trước"]
+    D -- "Delete" --> D7["xoá từ phía sau"]
+    D -- "← / →" --> D8["dịch caret theo từ"]
+    D -- "Home / End" --> D9["về đầu / cuối"]
+    C -- sai --> E{"match key"}
+    E -- "← / →" --> E1["dịch caret 1 ký tự"]
+    E -- "Home / End" --> E2["về đầu / cuối"]
+    E -- "Backspace" --> E3["xoá 1 ký tự + bắt đầu lặp"]
+    E -- "Delete" --> E4["xoá 1 ký tự + bắt đầu lặp"]
+    E -- "Tab" --> E5["chèn TAB_SPACES dấu cách"]
+    E -- "phím khác" --> F{"event.unicode printable?"}
+    F -- đúng --> G["_insert(ký tự): thay vùng chọn, cắt theo max_length"]
+    F -- sai --> Z["bỏ qua"]
+```
+
+### 12.3 Giữ phím Backspace / Delete
+
+```mermaid
+flowchart TD
+    A["KEYDOWN Backspace / Delete"] --> B["Xoá 1 lần (tôn trọng vùng chọn)"]
+    B --> C["_repeat_key = phím<br/>_repeat_at = now + REPEAT_DELAY_MS"]
+    C --> D["update(now) mỗi frame"]
+    D --> E{"Còn giữ phím?"}
+    E -- sai --> Z["không làm gì"]
+    E -- đúng --> F{"now >= _repeat_at?"}
+    F -- sai --> Z
+    F -- đúng --> G["Xoá thêm 1 lần"]
+    G --> H{"Có xoá được?"}
+    H -- đúng --> I["_repeat_at = now + REPEAT_INTERVAL_MS"]
+    H -- sai --> J["Dừng lặp"]
+    I --> D
+    K["KEYUP đúng phím, mất focus, hết chữ"] --> J
+```
+
+### 12.4 Chuột: đặt caret và chọn
+
+```mermaid
+flowchart TD
+    A["MOUSEBUTTONDOWN trái"] --> B{"Trong ô?"}
+    B -- sai --> B1["defocus"]
+    B -- đúng --> C{"editable?"}
+    C -- sai --> B1
+    C -- đúng --> D["focus + index = _index_at(pos)"]
+    D --> E{"clicks > 1?"}
+    E -- đúng --> E1["chọn cả từ (_word_span)"]
+    E -- sai --> F{"Giữ Shift?"}
+    F -- đúng --> F1["mở rộng vùng chọn tới index"]
+    F -- sai --> G["caret = anchor = index<br/>bắt đầu kéo (_dragging)"]
+    G --> H["MOUSEMOTION: caret = _index_at(pos)"]
+    H --> I["MOUSEBUTTONUP: _dragging = False"]
+```
+
+### 12.5 Undo / Redo
+
+```mermaid
+flowchart TD
+    A["Trước mỗi thao tác sửa (_insert, backspace, delete, cut, paste)"] --> B["_push_undo(text, caret, anchor)"]
+    B --> C["cắt _undo còn UNDO_LIMIT phần tử<br/>và xoá _redo"]
+    C --> D["Thực hiện thay đổi"]
+    U["Ctrl+Z"] --> U1{"_undo còn?"}
+    U1 -- sai --> U2["bỏ qua"]
+    U1 -- đúng --> U3["đẩy trạng thái hiện tại vào _redo<br/>_restore trạng thái cuối của _undo"]
+    R["Ctrl+Y / Ctrl+Shift+Z"] --> R1{"_redo còn?"}
+    R1 -- đúng --> R2["đẩy trạng thái hiện tại vào _undo<br/>_restore trạng thái cuối của _redo"]
+```
+
+### 12.6 Clipboard
+
+```mermaid
+flowchart TD
+    A["Ctrl+C"] --> B{"Có vùng chọn?"}
+    B -- đúng --> C["Lấy text của vùng chọn"]
+    B -- sai --> D["Lấy toàn bộ text"]
+    C --> E["_clipboard_set(text)"]
+    D --> E
+    E --> F["pygame.scrap.put(SCRAP_TEXT, utf-8)<br/>try/except, fallback biến _CLIPBOARD"]
+    X["Ctrl+X"] --> X1["Như Ctrl+C rồi xoá vùng chọn / toàn bộ"]
+    V["Ctrl+V"] --> V1["pygame.scrap.get: decode utf-8"]
+    V1 --> V2["Bỏ ký tự điều khiển, tab đổi thành dấu cách"]
+    V2 --> V3["_insert: thay vùng chọn, cắt theo max_length"]
+```
+
+### 12.7 Vẽ nội dung
+
+```mermaid
+flowchart TD
+    A["_redraw()"] --> B["Clip vào vùng inset của panel"]
+    B --> C{"Có vùng chọn?"}
+    C -- đúng --> C1["Vẽ highlight SELECTION_COLOR"]
+    C -- sai --> D["Vẽ text với _scroll_offset<br/>cuộn ngang để caret luôn trong khung"]
+    C1 --> D
+    D --> E["Vẽ caret 2px<br/>nhấp nháy mỗi CARET_BLINK_MS"]
+    D --> F["Gọi on_change(text) khi nội dung đổi"]
+```
+
+### 12.8 Bảng phím
+
+| Phím | Tác dụng |
+|---|---|
+| ← hoặc → | dịch caret 1 ký tự |
+| Ctrl+← hoặc Ctrl+→ | dịch caret theo từ |
+| Home hoặc End | về đầu / cuối dòng |
+| Shift+←/→, Ctrl+Shift+←/→, Shift+Home/End | mở rộng vùng chọn |
+| Ctrl+A | chọn toàn bộ |
+| double-click, Shift+click, kéo chuột | chọn từ, mở rộng, chọn theo vùng |
+| Backspace hoặc Delete | xoá ký tự (hoặc cả vùng chọn) |
+| Ctrl+Backspace hoặc Ctrl+Delete | xoá từ phía trước / phía sau |
+| Giữ Backspace hoặc Delete | xoá lặp: chờ 350 ms rồi 45 ms mỗi lần |
+| Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste |
+| Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | undo, redo |
+| Tab | chèn 4 dấu cách (`TAB_SPACES`) |
+| Enter | bỏ focus |
+
+## 13. Bảng tra nhanh
 
 | Hành động | Hàm vào | Hàm chính |
 |---|---|---|
@@ -441,3 +596,7 @@ stateDiagram-v2
 | Rời màn Settings | `SettingScreen` → `GameFlow.leave_settings` | `_guard_leave` chỉ khi nguồn là GAME |
 | Auto-save | `App.step` → `GameFlow.tick` | `GameSession.tick` → `SaveStore.write` |
 | Đổi màn hình | `App.navigate` | Gán `state`; SETTINGS → `configure(App.state)` |
+| Gõ chữ / dán | `TextBox.handle_event` (KEYDOWN) | `TextBox._on_key` → `_insert` → `on_change` |
+| Copy / cut / paste | `TextBox._on_key` (Ctrl+C/X/V) | `_clipboard_set` / `_clipboard_get` → `_insert` |
+| Giữ Backspace / Delete | `TextBox.update(now)` | `_repeat` (chờ `REPEAT_DELAY_MS`, sau đó mỗi `REPEAT_INTERVAL_MS`) |
+| Undo / redo | `TextBox._on_key` (Ctrl+Z / Ctrl+Y) | `_push_undo` / `undo` / `redo` / `_restore` |
