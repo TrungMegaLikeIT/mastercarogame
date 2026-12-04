@@ -339,12 +339,9 @@ sequenceDiagram
 
     U->>EV: Home / Esc / X / Back-to-Start (từ game)
     EV->>F: request_home() | request_quit() | leave_settings(GAME)
-    F->>D: Dialog("Do you want to quit?", Yes/No/Cancel)
+    F->>D: Dialog("Do you want to quit?", Yes/No)
     alt No
-        D->>F: _leave_without_saving(complete)
-        F->>F: complete() (về START hoặc thoát)
-    else Cancel
-        D->>F: close_dialog() (ở lại)
+        D->>F: close_dialog() (ở lại game)
     else Yes
         D->>F: _confirmed_leave(complete)
         F->>S: is_tmp() hoặc dirty()?

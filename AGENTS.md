@@ -65,13 +65,19 @@ function specs, the 25 answered questions).
 - Settings: from START one button "Back to Start" and an editable username box; from GAME also
   "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).
 - Leaving the game (Home, Back to Start reached from GAME, **Esc**, window **QUIT**) asks
-  "Do you want to quit?" — Yes → save flow, No → leave **without** saving, Cancel → stay.
+  "Do you want to quit?" — **Yes** → save flow then leave, **No** → stay (closes the dialog).
   The save flow ("Save before leaving?") appears only when the session is a `.tmp` or has unsaved
-  changes: **Save** (nameless session behaves as Save As) / **Save As** / **Discard**.
+  changes: **Save** (nameless session behaves as Save As) / **Save As** / **Discard** (Discard is
+  the only way to leave without saving).
 - A new game creates `saves/session.tmp` on its **first stone**; autosave runs every
   `settings.AUTOSAVE_MS` (45 s) into the currently linked file and marks the session clean; the `.tmp`
   is deleted after a real save. Continue lists only `.data` files, newest first, with rename/delete.
 - Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow, **F11** fullscreen.
+- Text fields (username, Save As / Rename names) behave like a small text editor: arrows,
+  Ctrl+arrows, Home/End, Shift-selection (Shift/Ctrl+Shift+arrows, Shift+Home/End), Ctrl+A,
+  double-click word, Shift+click, mouse drag, Backspace/Delete, Ctrl+Backspace/Ctrl+Delete,
+  hold Backspace/Delete to repeat, Ctrl+C/X/V, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, and Tab inserts
+  `settings.TAB_SPACES` (4) spaces. `sanitize()` keeps inner spaces exactly as typed.
 
 ## Gotchas
 - `Kenney Future.ttf` has **no Vietnamese diacritics** — user text (username, file names) must use

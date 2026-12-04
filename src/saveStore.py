@@ -15,9 +15,9 @@ _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def sanitize(name):
-    """Remove characters Windows forbids; Vietnamese letters and spaces stay."""
+    """Remove characters Windows forbids; keep inner spaces exactly as typed."""
     name = _INVALID.sub("", name)
-    return re.sub(r"\s+", " ", name).strip().strip(".")
+    return name.strip(" .")
 
 
 def _now():

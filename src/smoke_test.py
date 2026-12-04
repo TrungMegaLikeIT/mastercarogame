@@ -16,7 +16,8 @@ import settings
 from app import App
 from board import Board
 from fileListView import FileListView
-from saveStore import SaveStore
+from saveStore import SaveStore, sanitize
+from TextBox import TextBox
 from states import ScreenState
 
 
@@ -312,12 +313,12 @@ def main():
     assert app.state == ScreenState.START
     assert app.dialog is None
 
-    # Cancel keeps the player in the game.
+    # No keeps the player in the game.
     click(app, start.new_game_button.rect.center)
     click(app, cell_pos(game.board, 5, 5))
     assert app.flow.session.is_tmp()
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Cancel").rect.center)
+    click(app, dialog_button("No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
 
@@ -414,15 +415,149 @@ def main():
     app.step()
     assert not app.flow.session.dirty()
 
-    # Esc starts the quit flow; Cancel stays in the game.
+    # Esc starts the quit flow; No stays in the game.
     press(pygame.K_ESCAPE)
     app.step()
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Cancel").rect.center)
+    click(app, dialog_button("No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
     app.flow.new_game()
     app.step()
+
+    # --- Text editing shortcuts ------------------------------------------
+    def key_event(key, mod=0, text=""):
+        return pygame.event.Event(pygame.KEYDOWN, key=key, mod=mod, unicode=text)
+
+    def type_text(box, value):
+        for character in value:
+            box.handle_event(key_event(0, 0, character))
+
+    assert sanitize("a  b") == "a  b"
+
+    box = TextBox("hello world", max_length=40)
+    box.activate()
+    assert (box.caret, box.anchor) == (11, 11)
+
+    # Home / End / Ctrl+Left move the caret.
+    box.handle_event(key_event(pygame.K_HOME))
+    assert box.caret == 0
+    box.handle_event(key_event(pygame.K_END))
+    assert box.caret == 11
+    box.handle_event(key_event(pygame.K_LEFT, pygame.KMOD_CTRL))
+    assert box.caret == 6
+    box.handle_event(key_event(pygame.K_LEFT, pygame.KMOD_CTRL))
+    assert box.caret == 0
+
+    # Shift extends the selection and typing replaces it.
+    box.handle_event(key_event(pygame.K_END, pygame.KMOD_SHIFT))
+    assert (box.caret, box.anchor) == (11, 0)
+    box.handle_event(key_event(0, 0, "hi"))
+    assert box.text == "hi"
+
+    # Undo / redo, including Ctrl+Shift+Z.
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL))
+    assert box.text == "hello world"
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL | pygame.KMOD_SHIFT))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL))
+    assert box.text == "hello world"
+    box.handle_event(key_event(pygame.K_y, pygame.KMOD_CTRL))
+    assert box.text == "hi"
+
+    # Select all, cut, paste and Ctrl+Backspace.
+    box.handle_event(key_event(pygame.K_a, pygame.KMOD_CTRL))
+    box.handle_event(key_event(pygame.K_x, pygame.KMOD_CTRL))
+    assert box.text == ""
+    box.handle_event(key_event(pygame.K_v, pygame.KMOD_CTRL))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_BACKSPACE, pygame.KMOD_CTRL))
+    assert box.text == ""
+
+    # Tab inserts four spaces; the length is capped.
+    box.handle_event(key_event(pygame.K_TAB))
+    assert box.text == " " * settings.TAB_SPACES
+    box.set_text("abc")
+    box.handle_event(key_event(pygame.K_TAB))
+    assert box.text == "abc" + " " * settings.TAB_SPACES
+    limited = TextBox("", max_length=5)
+    limited.activate()
+    type_text(limited, "abcdef")
+    assert limited.text == "abcde"
+
+    # Delete removes forwards; holding Backspace repeats until KEYUP.
+    box.set_text("abc")
+    box.caret = box.anchor = 0
+    box.handle_event(key_event(pygame.K_DELETE))
+    assert box.text == "bc"
+    box.set_text("abcdef")
+    box.handle_event(key_event(pygame.K_BACKSPACE))
+    assert box.text == "abcde"
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS)
+    assert box.text == "abcd"
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS)
+    assert box.text == "abc"
+    box.handle_event(
+        pygame.event.Event(pygame.KEYUP, key=pygame.K_BACKSPACE, mod=0)
+    )
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS * 10)
+    assert box.text == "abc"
+
+    # Double click selects a word; dragging and Shift+click select ranges.
+    box.set_text("one two three")
+    box.rect.topleft = (0, 0)
+    word_x = (
+        settings.TEXTBOX_INSET
+        + box.font.size("one ")[0]
+        + box.font.size("tw")[0] // 2
+    )
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(word_x, 40), clicks=2, mod=0
+        )
+    )
+    span = box._selection()
+    assert span is not None and box.text[span[0]:span[1]] == "two"
+
+    box.set_text("abcdef")
+    left_x = settings.TEXTBOX_INSET + 2
+    right_x = settings.TEXTBOX_INSET + box.font.size("abcd")[0]
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(left_x, 40), clicks=1, mod=0
+        )
+    )
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEMOTION, pos=(right_x, 40), rel=(10, 0), buttons=(1, 0, 0)
+        )
+    )
+    box.handle_event(
+        pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(right_x, 40))
+    )
+    span = box._selection()
+    assert span == (0, 4)
+
+    box.caret = box.anchor = 0
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN,
+            button=1,
+            pos=(right_x, 40),
+            clicks=1,
+            mod=pygame.KMOD_SHIFT,
+        )
+    )
+    assert (box.caret, box.anchor) == (4, 0)
+
+    # on_change still fires, and Enter still defocuses.
+    changes = []
+    changed = TextBox("", on_change=changes.append)
+    changed.activate()
+    type_text(changed, "a")
+    assert changes == ["a"]
+    changed.handle_event(key_event(pygame.K_RETURN))
+    assert not changed.focused
 
     # F11 toggles fullscreen.
     assert settings.FULLSCREEN is False
