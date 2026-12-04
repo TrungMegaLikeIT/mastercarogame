@@ -1,41 +1,52 @@
 import pygame
 
-import assets as assets
-import config as config
-import settings as settings
-
-CAPTION = "Username"
+import assets
+import settings
 
 
 class TextBox(pygame.sprite.Sprite):
-    """Username input drawn on a panel image.
+    """A single-line text input drawn on the banner panel."""
 
-    Editable only when opened from the start screen; when reached from the game
-    screen it just shows the stored name. Accepted keystrokes save via
-    `config.set_username`.
-    """
-
-    def __init__(self, text, editable, width=None):
+    def __init__(self, text="", caption="", editable=True, width=None,
+                 max_length=None, on_change=None):
         super().__init__()
-        self.text = text
-        self.editable = editable
-        self.focused = False
-        self._cursor = False
         self.width = width or settings.TEXTBOX_WIDTH
-        self.font = pygame.font.Font(settings.FONT_FILE, settings.FONT_SIZE)
-        self.caption_font = pygame.font.Font(
-            settings.FONT_FILE, settings.CAPTION_FONT_SIZE
-        )
-        self._caption = self.caption_font.render(
-            CAPTION, True, settings.CAPTION_COLOR
-        )
+        self.text = text
+        self.caption = caption
+        self.editable = editable
+        self.max_length = max_length
+        self.on_change = on_change
+        self.focused = False
+        self.font = assets.font(settings.FONT_SIZE, unicode=True)
+        self.caption_font = assets.font(settings.CAPTION_FONT_SIZE, unicode=True)
         self._panel = pygame.transform.smoothscale(
             assets.load("panels", "banner.png"),
             (self.width, settings.TEXTBOX_HEIGHT),
         )
-        self.image = pygame.Surface(self._panel.get_size(), pygame.SRCALPHA)
+        self.image = pygame.Surface(
+            (self.width, settings.TEXTBOX_HEIGHT), pygame.SRCALPHA
+        )
         self.rect = self.image.get_rect()
         self._redraw()
+
+    def set_editable(self, editable):
+        self.editable = editable
+        if not editable:
+            self.focused = False
+        self._redraw()
+
+    def set_text(self, text):
+        self.text = text
+        self._redraw()
+
+    def activate(self):
+        """Focus the box so the user can type right away."""
+        if self.editable:
+            self.focused = True
+            self._redraw(cursor=True)
+
+    def arrange_content(self, area):
+        self.rect.center = area.center
 
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -46,49 +57,49 @@ class TextBox(pygame.sprite.Sprite):
     def _on_key(self, event):
         if event.key == pygame.K_RETURN:
             self.focused = False
-            self._redraw(False)
+            self._redraw()
             return
         if event.key == pygame.K_BACKSPACE:
+            if not self.text:
+                return
             self.text = self.text[:-1]
-        elif len(self.text) < settings.MAX_USERNAME_LENGTH and event.unicode.isprintable():
+        elif event.unicode and event.unicode.isprintable():
+            if self.max_length is not None and len(self.text) >= self.max_length:
+                return
             self.text += event.unicode
         else:
             return
-        config.set_username(self.text)
+        if self.on_change is not None:
+            self.on_change(self.text)
         self._redraw()
 
     def update(self):
         if self.focused and self.editable:
-            cursor = (pygame.time.get_ticks() // 500) % 2 == 0
-        else:
-            cursor = False
-        if cursor != self._cursor:
-            self._cursor = cursor
-            self._redraw(cursor)
+            self._redraw(cursor=pygame.time.get_ticks() // 500 % 2 == 0)
 
     def _redraw(self, cursor=False):
-        self.image = self._panel.copy()
-        inset = settings.TEXTBOX_INSET
-        self.image.blit(self._caption, (inset, inset))
-        shown = self.text
-        if not shown and not self.editable:
-            shown = "(not set)"
-        if shown:
-            color = (
-                settings.TEXT_COLOR
-                if self.editable
-                else settings.DISABLED_TEXT_COLOR
+        self.image.blit(self._panel, (0, 0))
+        if self.caption:
+            caption = self.caption_font.render(
+                self.caption, True, settings.CAPTION_COLOR
             )
-            value = self.font.render(shown, True, color)
-            self.image.blit(value, (inset, inset + self._caption.get_height()))
-            if cursor:
-                pygame.draw.rect(
-                    self.image,
-                    settings.TEXT_COLOR,
-                    (
-                        inset + value.get_width() + 4,
-                        inset + self._caption.get_height(),
-                        3,
-                        value.get_height(),
-                    ),
-                )
+            self.image.blit(
+                caption, (settings.TEXTBOX_INSET, settings.TEXTBOX_INSET // 2)
+            )
+        if self.text:
+            color = settings.TEXT_COLOR if self.editable else settings.DISABLED_TEXT_COLOR
+            value = self.font.render(self.text, True, color)
+        elif self.editable:
+            value = self.font.render("", True, settings.TEXT_COLOR)
+        else:
+            value = self.font.render("(not set)", True, settings.DISABLED_TEXT_COLOR)
+        value_rect = value.get_rect(
+            midleft=(settings.TEXTBOX_INSET, settings.TEXTBOX_HEIGHT // 2 + 10)
+        )
+        self.image.blit(value, value_rect)
+        if cursor and self.editable:
+            pygame.draw.rect(
+                self.image,
+                settings.TEXT_COLOR,
+                (value_rect.right + 2, value_rect.top + 4, 3, value_rect.height - 8),
+            )

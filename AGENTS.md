@@ -2,82 +2,87 @@
 
 ## Project
 Cờ Caro (Omok) game written in **Python 3.14 + pygame-ce** (imported as `pygame`).
-`README.md` is in Vietnamese and is the **authoritative spec** — its constraints are grading
-requirements, not suggestions. Read it before implementing anything.
+`README.md` is in Vietnamese and is the **authoritative spec** (week 1 + week 2) — its constraints are
+grading requirements, not suggestions. `ARCHITECTURE.md` holds the design (class diagram, Mermaid flows,
+function specs, the 25 answered questions).
 
 ## Run
-- `python main.py` from the repo root. No build/codegen step — runs the script directly.
-- Dependencies: `pip install -r requirements.txt` (`pygame-ce` only). Try install `pygame-ce` first —
-  it is a fork of pygame, so install it explicitly instead of assuming stock `pygame`.
-- Headless end-to-end check (no display needed): `python smoke_test.py`. Run it after touching screens,
-  board logic or transitions — the repo has no CI, so this is the regression safety net.
+- `python src/main.py` from the repo root. Modules are flat (`src/` is on `sys.path`) — no package,
+  build or codegen step.
+- Dependencies: `pip install -r requirements.txt` (`pygame-ce` only).
+- Headless regression check (no display needed): `python src/smoke_test.py`. Run it after touching
+  screens, board, persistence or flow — the repo has no CI, so this is the safety net.
+- Runtime data lives in `user_data/` (git-ignored): `setting.ini` (`[User] username`),
+  `saves/*.data` (one JSON save per file), `saves/session.tmp` (linked file of a new game).
 
 ## Architecture rules (from README — do not violate)
-- OOP, SOLID, **composition over inheritance**, low coupling / high cohesion, KISS, and other basic
-  programming principles.
-- **Max 2 inheritance levels, excluding inheritance from pygame base types.** Today: `Button` and
-  `Board` inherit `pygame.sprite.Sprite`; `StartScreen`/`SettingScreen`/`GameScreen` inherit `Screen`.
-  Never grow these chains deeper.
-- **Scene switching uses the `ScreenState` enum + screen objects — never boolean flags.** README
-  discourages boolean state variables for the start/settings/game states; use an object / state-machine
-  or screen-manager pattern or enum pattern (this codebase uses the enum). Buttons call
-  `App.navigate(state)`; `App` picks the current `Screen` for the frame.
-- Render through `pygame.sprite`. **All visuals now come from the Kenney asset pack in
-  `caro/caro-assets` (loaded via `assets.load()`)** — board tiles, button images and the background.
-  Button labels ("Start", "Settings", …) are **baked into the button images** — never draw extra text
-  on a button. README's "manual single-color texture" rule predates these assets; the user moved this
-  branch to the pack from branch `tuan1`. New art goes in that folder, not procedural code.
+- OOP, SOLID, **composition over inheritance**, low coupling / high cohesion, KISS.
+- **Max 2 inheritance levels, excluding pygame base types.** Today: `Button`, `Board`, `Label`,
+  `TextBox`, `FileListView` inherit `pygame.sprite.Sprite`; `StartScreen`/`SettingScreen`/`GameScreen`
+  and `Dialog` inherit `Screen`. Never grow these chains deeper (`Dialog` has **no** subclasses — it is
+  configured through `actions`/`widgets`).
+- **Scene switching uses the `ScreenState` enum + pre-created screen objects — never boolean flags.**
+  All three screens are built once in `App.__init__`; a transition only changes `App.state`
+  (plus `SettingScreen.configure(source_state)`). A modal is the object `App.dialog` (`None | Dialog`),
+  not a boolean.
+- Every visual comes from `assets.load()` (Kenney pack in `assets/`). Button labels are **rendered at
+  runtime** (`Button.text`, font from `assets.font`) over 9-sliced `assets/ui/buttons/<color>_<style>.png`
+  — never draw extra text on a baked-label image (the old `btn_*.png` are history, in `assets/removed/`).
+- All tunables live in `settings.py`; new module files use camelCase (`saveStore.py`, `fileListView.py`).
 
-## File map (flat modules, run everything from repo root)
-- `main.py` — process bootstrap only (`pygame.init` + `pygame.font.init` → `App().run()`). No game logic.
-- `app.py` — `App`: owns the window, main loop (`run()`/`step()`), event dispatch and transitions.
-- `states.py` — the `ScreenState` enum used for scene switching.
-- `screen.py` — `Screen` base: sprite group, event fan-out, update, render, and `layout()`/`arrange()`
-  for size-aware positioning.
-- `startScreen.py`, `settingScreen.py`, `gameScreen.py` — the three screens.
-  `SettingScreen(navigate, source_state)` shows "Back to Game" only when reached from GAME.
-- `board.py` — `Board(pygame.sprite.Sprite)`: render-only 15×15 grid tiled from `cell_empty.png`.
-  No stone/win logic on this branch.
-- `Button.py` — `Button(image_name, on_click)`: the asset image only (its label is baked in),
-  brightened on hover. Screens duck-type `handle_event`/`update` on sprites.
-- `TextBox.py` — `TextBox(text, editable)`: username input on `panels/banner.png`, blinking cursor,
-  saves every keystroke through `config.set_username`.
-- `config.py` — username store backed by `setting.ini` (`[User] username`, configparser); reload via
-  `load_username()`, override the file with `use_file()` (tests).
-- `settings.py` — all tunables (display, UI, game). No hardcoded literals elsewhere.
-- `assets.py` — `load(*path)` into `caro/caro-assets`, cached; the only asset loader.
-- `smoke_test.py` — headless regression check (see Run).
-- Naming is inconsistent/camelCase (`Button.py`, `startScreen.py`); match it when adding files.
+## File map (`src/`, run everything from the repo root)
+- `main.py` — process bootstrap (`pygame.init` + `pygame.font.init` → `App().run()`).
+- `app.py` — `App(store=None)`: window, main loop, event routing (`handle_event`/`handle_key`), dialog
+  overlay, `navigate()`, `in_game()`.
+- `states.py` — the `ScreenState` enum.
+- `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
+  cached background.
+- `startScreen.py` — New Game / Continue / Settings.
+- `settingScreen.py` — `configure(source_state)`, username box, Back to Game / Back to Start.
+- `gameScreen.py` — board + status label + Save / Save As (top-left) + Home / Settings; `after_move()`
+  updates the label and tells the flow (`.tmp` creation).
+- `board.py` — `Board`: grid, `moves`, `current_player`, `status`, `last_move`, `win_cells`;
+  `place()`, `cell_at()`, `reset()`, `to_state()`/`load_state()`; hover/last/win tiles, pieces
+  `x_red.png`/`o_blue.png`; `WIN_LENGTH` in a row wins, full board draws.
+- `label.py` — text `Label` sprite.
+- `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
+- `TextBox.py` — generic editable text box (caption, max length, `on_change`, blinking cursor).
+- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
+- `fileListView.py` — scrollable save list: name + date, Rename/Delete pills, wheel + draggable scrollbar.
+- `flow.py` — `GameFlow`: new game, continue, save / save as, leave guard, autosave tick.
+- `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `dirty`, `ensure_tmp()`, save, autosave.
+- `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
+- `settings.py` — every tunable (display, UI, board, dialog, autosave).
+- `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
+- `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
+- `smoke_test.py` — headless regression check.
 
-## Verified behavior (see smoke_test.py)
-- Start screen is the initial scene; buttons: Start → GAME, Settings → SETTINGS.
-- Game screen: 15×15 board (cell 36px → 540px, tiled from `cell_empty.png`) + Home (→ START) and
-  Settings (→ SETTINGS) buttons below it, both `caro/caro-assets/ui` images.
-- Settings buttons depend on the source state: from START only "Back to Start"; from GAME also
-  "Back to Game" (same `GameScreen` instance — no reset machinery on this branch, see below).
-- Username box on the settings screen: **editable only when reached from START** (click to focus,
-  type, Backspace, Enter defocuses); read-only when reached from GAME. Every accepted keystroke is
-  saved to `setting.ini` (`[User] username`, configparser) and reloaded on next start.
-- **Two-player play (stone placement + win detection) is NOT implemented on this branch** — removed
-  on request; `Board` only renders the tiled grid and has no state, so leaving the game never mutated
-  anything. Re-add `place()`/win detection (and `Board.reset()` + `GameScreen.reset()` +
-  `navigate(START)` calling it) if gameplay returns.
-- **F11** toggles fullscreen (mutates `settings.FULLSCREEN`, recreates the window). After a transition,
-  the incoming screen is positioned on its first frame — clicks computed before that use stale rects.
-- The window is `RESIZABLE`; `Screen.layout()` repositions sprites only when the surface size changes.
+## Verified behavior (see `smoke_test.py`)
+- Start screen is the initial scene: **New Game → GAME, Continue → save list, Settings → SETTINGS**.
+- Game screen: 15×15 board (cell 36px, 540px) with red X / blue O stones, orange last-move tile and
+  green winning tiles; status label right of the board (`Turn: X`, `X wins!`, `O wins!`, `Draw`).
+- ≥ `WIN_LENGTH` (5) in a row wins and locks the board; a full board without a line is a draw.
+- Settings: from START one button "Back to Start" and an editable username box; from GAME also
+  "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).
+- Leaving the game (Home, Back to Start reached from GAME, **Esc**, window **QUIT**) asks
+  "Do you want to quit?" — Yes → save flow, No → leave **without** saving, Cancel → stay.
+  The save flow ("Save before leaving?") appears only when the session is a `.tmp` or has unsaved
+  changes: **Save** (nameless session behaves as Save As) / **Save As** / **Discard**.
+- A new game creates `saves/session.tmp` on its **first stone**; autosave runs every
+  `settings.AUTOSAVE_MS` (45 s) into the currently linked file and marks the session clean; the `.tmp`
+  is deleted after a real save. Continue lists only `.data` files, newest first, with rename/delete.
+- Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow, **F11** fullscreen.
 
 ## Gotchas
-- Board geometry lives in `settings.py` (`BOARD_ROWS`/`BOARD_COLS = 15`, `BOARD_CELL_SIZE = 32` → 481px
-  board). The old tentative constants (`BOARD_SIZE`, `BOARD_CELL_WIDTH/HEIGHT`) were removed — don't
-  reintroduce them.
-- Only `main.py`, `settings.py` and `__pycache__/settings.cpython-314.pyc` are git-tracked; every other
-  file is untracked and there is **no `.gitignore`**. Don't commit new `.pyc` files by accident; running
-  `smoke_test.py` regenerates them.
-- Assets were copied from branch `tuan1` with `git checkout tuan1 -- caro/caro-assets` (staged, not
-  committed). Deliberately NOT carried over: `caro/_raw/*.zip` + `caro/build_assets.py` (3.4MB regeneration
-  pipeline) — bring with `git checkout tuan1 -- caro` if needed. Kenney licenses stay inside the folder.
-- `WINDOW_WIDTH/HEIGHT` were changed to 1280×720 (16:9) to match `board_bg.png`'s aspect; the
-  background is `smoothscale`d and cached per surface size in `Screen.background()`.
-- `setting.ini` is a **runtime file created on the first username edit** — it is untracked and the
-  smoke test redirects `config.FILE` to a temp file via `config.use_file()` so it never writes the
-  real one. A repo-root `setting.py` (0 bytes) also exists untracked; left untouched — likely stray.
+- `Kenney Future.ttf` has **no Vietnamese diacritics** — user text (username, file names) must use
+  `assets.font(size, unicode=True)` (system font `segoeui,arial`); long labels are elided with `…`.
+- `board_bg.png` has translucent pixels: `Screen.background()` composites it onto an opaque
+  `settings.BACKGROUND_COLOR` surface, otherwise the previous frame ghosts through.
+- In `Board._redraw()` the last-move / win / hover tiles are drawn **before** the pieces, or they hide
+  the stones.
+- `assets/kenney_ui-pack/` and `assets/kenney_boardgame-pack/` are git-ignored; the images the game
+  uses are copied into tracked folders (`assets/ui/buttons/`, `board/`, `pieces/`, `panels/`, `fonts/`).
+- `user_data/` is git-ignored; tests inject `SaveStore(<temp dir>)` into `App(store=...)` and redirect
+  `config.use_file(<temp ini>)`.
+- Screens are never re-created on transitions; `SettingScreen.configure()` must reset `_laid_out_size`
+  so `arrange()` re-runs after the button set changes.

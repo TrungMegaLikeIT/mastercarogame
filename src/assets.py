@@ -1,23 +1,68 @@
-"""Loads (and caches) the image assets from the caro pack.
-
-The pack lives in `caro/caro-assets` (see the LICENSE files inside it); nothing
-is drawn procedurally any more, the whole game is textured from these files.
-"""
+"""Loads and caches the image and font assets from the assets folder."""
 import os
 
 import pygame
 
-ASSETS_DIR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "caro", "caro-assets"
-)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSETS_DIR = os.path.join(ROOT, "assets")
+FONT_FILE = os.path.join(ASSETS_DIR, "fonts", "Kenney Future.ttf")
+SYSTEM_FONT_NAMES = "segoeui,arial"
+
 _images = {}
+_fonts = {}
 
 
 def load(*path):
-    """Return an RGBA surface for the asset at `path`, loading it once."""
+    """Return the cached surface for `assets/<path...>`."""
     key = os.path.join(*path)
     if key not in _images:
         _images[key] = pygame.image.load(
             os.path.join(ASSETS_DIR, *path)
         ).convert_alpha()
     return _images[key]
+
+
+def font(size, unicode=False):
+    """Kenney font by default; a system font when unicode text is needed."""
+    key = (size, unicode)
+    if key not in _fonts:
+        if unicode:
+            _fonts[key] = pygame.font.SysFont(SYSTEM_FONT_NAMES, size)
+        else:
+            _fonts[key] = pygame.font.Font(FONT_FILE, size)
+    return _fonts[key]
+
+
+def nine_slice(image, size, margin):
+    """Scale `image` to `size` without stretching its `margin`-px corners."""
+    width, height = size
+    source_width, source_height = image.get_size()
+    margin = min(
+        margin,
+        source_width // 2,
+        source_height // 2,
+        width // 2,
+        height // 2,
+    )
+    result = pygame.Surface((width, height), pygame.SRCALPHA)
+    columns = (
+        (0, margin),
+        (margin, source_width - 2 * margin),
+        (source_width - margin, margin),
+    )
+    rows = (
+        (0, margin),
+        (margin, source_height - 2 * margin),
+        (source_height - margin, margin),
+    )
+    targets_x = ((0, margin), (margin, width - 2 * margin), (width - margin, margin))
+    targets_y = ((0, margin), (margin, height - 2 * margin), (height - margin, margin))
+    for (source_y, source_h), (target_y, target_h) in zip(rows, targets_y):
+        for (source_x, source_w), (target_x, target_w) in zip(columns, targets_x):
+            if min(source_w, source_h, target_w, target_h) <= 0:
+                continue
+            piece = image.subsurface((source_x, source_y, source_w, source_h))
+            if piece.get_size() != (target_w, target_h):
+                piece = pygame.transform.smoothscale(piece, (target_w, target_h))
+            result.blit(piece, (target_x, target_y))
+    return result

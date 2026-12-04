@@ -1,29 +1,31 @@
-"""Username persistence backed by setting.ini (configparser).
-
-The file lives next to the scripts; every accepted keystroke is written back
-so the name survives any exit path.
-"""
+"""Stores the username in user_data/setting.ini."""
 import configparser
 import os
 
-FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setting.ini")
 SECTION = "User"
 KEY = "username"
+FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "user_data",
+    "setting.ini",
+)
 
 _username = ""
 
 
 def use_file(path):
-    """Point the store at another ini file and reload the username."""
-    global FILE, _username
+    """Point the store at another ini file (used by tests)."""
+    global FILE
     FILE = path
-    _username = load_username()
+    load_username()
 
 
 def load_username():
+    global _username
     parser = configparser.ConfigParser()
     parser.read(FILE, encoding="utf-8")
-    return parser.get(SECTION, KEY, fallback="")
+    _username = parser.get(SECTION, KEY, fallback="")
+    return _username
 
 
 def username():
@@ -31,18 +33,20 @@ def username():
 
 
 def set_username(name):
-    """Update the in-memory username and persist it to the ini file."""
     global _username
     _username = name
-    save_username(name)
+    save_username()
 
 
-def save_username(name):
+def save_username():
+    directory = os.path.dirname(FILE)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
     parser = configparser.ConfigParser()
     parser.read(FILE, encoding="utf-8")
     if not parser.has_section(SECTION):
         parser.add_section(SECTION)
-    parser.set(SECTION, KEY, name)
+    parser.set(SECTION, KEY, _username)
     with open(FILE, "w", encoding="utf-8") as handle:
         parser.write(handle)
 

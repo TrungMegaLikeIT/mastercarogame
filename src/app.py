@@ -1,27 +1,32 @@
 import pygame
 
-import settings as settings
+import settings
 from states import ScreenState
 from startScreen import StartScreen
 from settingScreen import SettingScreen
 from gameScreen import GameScreen
+from flow import GameFlow
 
 
 class App:
-    """Owns the pygame window, the main loop and screen transitions."""
+    """Owns the window, the main loop, the screens and the modal dialog."""
 
-    def __init__(self):
+    def __init__(self, store=None):
         self.screen = self.create_screen()
         self.clock = pygame.time.Clock()
+        self.flow = GameFlow(
+            self.navigate, self.open_dialog, self.close_dialog, self.quit_app,
+            store=store,
+        )
         self.screens = {
-            ScreenState.START: StartScreen(self.navigate),
-            ScreenState.SETTINGS: SettingScreen(
-                self.navigate, ScreenState.START
-            ),
-            ScreenState.GAME: GameScreen(self.navigate),
+            ScreenState.START: StartScreen(self.flow),
+            ScreenState.SETTINGS: SettingScreen(self.flow),
+            ScreenState.GAME: GameScreen(self.flow),
         }
         self.state = ScreenState.START
+        self.dialog = None
         self.running = True
+        self.flow.set_game(self.screens[ScreenState.GAME])
 
     def create_screen(self):
         if settings.FULLSCREEN:
@@ -36,27 +41,86 @@ class App:
 
     def navigate(self, target):
         if target == ScreenState.SETTINGS:
-            # self.state is the screen we are coming from.
-            self.screens[ScreenState.SETTINGS] = SettingScreen(
-                self.navigate, self.state
-            )
+            self.screens[ScreenState.SETTINGS].configure(self.state)
         self.state = target
 
-    def handle_event(self, event, current):
+    def in_game(self):
+        """True when the player is in (or configuring) a game in progress."""
+        if self.state == ScreenState.GAME:
+            return True
+        if self.state == ScreenState.SETTINGS:
+            return (
+                self.screens[ScreenState.SETTINGS].source_state == ScreenState.GAME
+            )
+        return False
+
+    def open_dialog(self, dialog):
+        self.dialog = dialog
+
+    def close_dialog(self):
+        self.dialog = None
+
+    def quit_app(self):
+        self.running = False
+
+    def handle_event(self, event):
         if event.type == pygame.QUIT:
-            self.running = False
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+            if self.dialog is not None:
+                self.close_dialog()
+            elif self.in_game():
+                self.flow.request_quit()
+            else:
+                self.quit_app()
+        elif event.type == pygame.KEYDOWN:
+            self.handle_key(event)
+        elif self.dialog is not None:
+            self.dialog.handle_event(event)
+        else:
+            self.screens[self.state].handle_event(event)
+
+    def handle_key(self, event):
+        if event.key == pygame.K_F11:
             settings.FULLSCREEN = not settings.FULLSCREEN
             self.screen = self.create_screen()
-        current.handle_event(event)
+            return
+        if self.dialog is not None:
+            if event.key == pygame.K_ESCAPE:
+                self.close_dialog()
+            else:
+                self.dialog.handle_event(event)
+            return
+        if event.key == pygame.K_ESCAPE:
+            if self.in_game():
+                self.flow.request_home()
+            elif self.state == ScreenState.SETTINGS:
+                self.navigate(ScreenState.START)
+            else:
+                self.quit_app()
+            return
+        if event.key == pygame.K_s and event.mod & pygame.KMOD_CTRL:
+            if self.in_game():
+                if event.mod & pygame.KMOD_SHIFT:
+                    self.flow.save_as()
+                else:
+                    self.flow.save()
+            return
+        self.screens[self.state].handle_event(event)
 
     def step(self):
+        self.screens[self.state].layout(self.screen)
+        for event in pygame.event.get():
+            self.handle_event(event)
         current = self.screens[self.state]
         current.layout(self.screen)
-        for event in pygame.event.get():
-            self.handle_event(event, current)
+        self.flow.tick()
+        if self.dialog is not None:
+            self.dialog.layout(self.screen)
         current.update()
+        if self.dialog is not None:
+            self.dialog.update()
         current.render(self.screen)
+        if self.dialog is not None:
+            self.dialog.render(self.screen)
         pygame.display.flip()
         self.clock.tick(settings.FPS)
 

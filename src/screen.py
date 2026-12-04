@@ -40,8 +40,13 @@ class Screen:
         """The menu background, scaled (and cached) for each surface size."""
         size = surface.get_size()
         if size != self._background_size:
-            self._background = pygame.transform.smoothscale(
+            scaled = pygame.transform.smoothscale(
                 assets.load("board", "board_bg.png"), size
             )
+            # The asset has transparent pixels: composite it on an opaque
+            # surface so stale frames can never show through.
+            self._background = pygame.Surface(size)
+            self._background.fill(settings.BACKGROUND_COLOR)
+            self._background.blit(scaled, (0, 0))
             self._background_size = size
         return self._background

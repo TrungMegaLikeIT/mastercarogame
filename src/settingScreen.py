@@ -1,33 +1,47 @@
-import settings as settings
+import config
+import settings
 from screen import Screen
 from Button import Button
 from TextBox import TextBox
 from states import ScreenState
-import config as config
 
 
 class SettingScreen(Screen):
-    """Settings screen; its buttons and the username input depend on the source.
+    """Settings screen; configured with the screen it was reached from.
 
-    - reached from START: single "Back to Start", username is editable;
-    - reached from GAME: "Back to Game" + "Back to Start", username is read-only.
+    - reached from START: a single "Back to Start", username editable;
+    - reached from GAME: also "Back to Game", username read-only.
     """
 
-    def __init__(self, navigate, source_state):
+    def __init__(self, flow):
         super().__init__()
-        editable = source_state != ScreenState.GAME
-        self.username_box = TextBox(config.username(), editable=editable)
-        self.game_button = Button(
-            "btn_resume.png", lambda: navigate(ScreenState.GAME)
+        self.flow = flow
+        self.source_state = ScreenState.START
+        self.username_box = TextBox(
+            config.username(),
+            caption="Username",
+            max_length=settings.MAX_USERNAME_LENGTH,
+            on_change=config.set_username,
         )
-        self.start_button = Button(
-            "btn_home.png", lambda: navigate(ScreenState.START)
-        )
-        if source_state == ScreenState.GAME:
+        self.game_button = Button("Return", flow.return_to_game, color="blue")
+        self.start_button = Button("Home", self._leave, color="grey")
+        self.buttons = [self.start_button]
+        self.sprites.add(self.username_box, self.start_button)
+
+    def _leave(self):
+        self.flow.leave_settings(self.source_state)
+
+    def configure(self, source_state):
+        self.source_state = source_state
+        from_game = source_state == ScreenState.GAME
+        if from_game:
+            self.sprites.add(self.game_button)
             self.buttons = [self.game_button, self.start_button]
         else:
+            self.sprites.remove(self.game_button)
             self.buttons = [self.start_button]
-        self.sprites.add(self.username_box, *self.buttons)
+        self.username_box.set_editable(not from_game)
+        self._laid_out_size = None
 
     def arrange(self, surface):
         center_x = surface.get_width() // 2
@@ -35,10 +49,10 @@ class SettingScreen(Screen):
         step = settings.BUTTON_HEIGHT + settings.BUTTON_GAP
         total = len(self.buttons) * step - settings.BUTTON_GAP
         y = center_y - total // 2 + settings.BUTTON_HEIGHT // 2
+        for button in self.buttons:
+            button.rect.center = (center_x, y)
+            y += step
         self.username_box.rect.midbottom = (
             center_x,
             center_y - total // 2 - settings.USERNAME_GAP,
         )
-        for button in self.buttons:
-            button.rect.center = (center_x, y)
-            y += step
