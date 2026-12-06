@@ -1,7 +1,7 @@
 import pygame
 
-import assets as assets
-import settings as settings
+from core import assets
+from core import settings
 
 
 class Screen:

@@ -1,8 +1,8 @@
-import settings
-from screen import Screen
-from Button import Button
-from board import Board
-from label import Label
+from core import settings
+from core.screen import Screen
+from ui.Button import Button
+from game.board import Board
+from ui.label import Label
 
 
 class GameScreen(Screen):

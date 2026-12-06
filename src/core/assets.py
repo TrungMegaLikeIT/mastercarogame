@@ -3,7 +3,9 @@ import os
 
 import pygame
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 ASSETS_DIR = os.path.join(ROOT, "assets")
 FONT_FILE = os.path.join(ASSETS_DIR, "fonts", "Kenney Future.ttf")
 SYSTEM_FONT_NAMES = "segoeui,arial"

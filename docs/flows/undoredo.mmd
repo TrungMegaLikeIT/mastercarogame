@@ -1,0 +1,9 @@
+flowchart TD
+    A["Trước mỗi thao tác sửa (_insert, backspace, delete, cut, paste)"] --> B["_push_undo(text, caret, anchor)"]
+    B --> C["cắt _undo còn UNDO_LIMIT phần tử<br/>và xoá _redo"]
+    C --> D["Thực hiện thay đổi"]
+    U["Ctrl+Z"] --> U1{"_undo còn?"}
+    U1 -- sai --> U2["bỏ qua"]
+    U1 -- đúng --> U3["đẩy trạng thái hiện tại vào _redo<br/>_restore trạng thái cuối của _undo"]
+    R["Ctrl+Y / Ctrl+Shift+Z"] --> R1{"_redo còn?"}
+    R1 -- đúng --> R2["đẩy trạng thái hiện tại vào _undo<br/>_restore trạng thái cuối của _redo"]

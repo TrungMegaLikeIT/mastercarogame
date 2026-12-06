@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> Blurred
+    Blurred --> Focused : click trong ô, activate()
+    Focused --> Blurred : Enter, click ra ngoài, set_editable(False)
+
+    state Focused {
+        [*] --> Caret
+        Caret --> Selection : Shift+←/→, Ctrl+Shift+←/→, Shift+Home/End, Ctrl+A, double-click, Shift+click, kéo chuột
+        Selection --> Caret : click một lần, phím ← hoặc →
+        Selection --> Selection : gõ ký tự → thay thế vùng chọn
+    }
+
+    note right of Focused
+        Ô read-only (Settings mở từ GAME)
+        không nhận focus khi click.
+    end note

@@ -11,14 +11,14 @@ import pygame
 pygame.init()
 pygame.font.init()
 
-import config
-import settings
+from core import config
+from core import settings
 from app import App
-from board import Board
-from fileListView import FileListView
-from saveStore import SaveStore, sanitize
-from TextBox import TextBox
-from states import ScreenState
+from game.board import Board
+from ui.fileListView import FileListView
+from storage.saveStore import SaveStore, sanitize
+from ui.TextBox import TextBox
+from core.states import ScreenState
 
 
 def click(app, pos):
@@ -415,13 +415,33 @@ def main():
     app.step()
     assert not app.flow.session.dirty()
 
-    # Esc starts the quit flow; No stays in the game.
+    # Esc never quits: it only closes a dialog or leaves fullscreen.
+    if settings.FULLSCREEN:
+        press(pygame.K_F11)
+        app.step()
+    assert not settings.FULLSCREEN
     press(pygame.K_ESCAPE)
     app.step()
-    assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("No").rect.center)
-    assert app.state == ScreenState.GAME
     assert app.dialog is None
+    assert app.state == ScreenState.GAME
+
+    # With a dialog open, Esc closes it and stays in the game.
+    app.flow.request_home()
+    assert app.dialog.title == "Do you want to quit?"
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert app.dialog is None
+    assert app.state == ScreenState.GAME
+
+    # In fullscreen, Esc returns to windowed mode without changing the scene.
+    press(pygame.K_F11)
+    app.step()
+    assert settings.FULLSCREEN
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert not settings.FULLSCREEN
+    assert app.state == ScreenState.GAME
+
     app.flow.new_game()
     app.step()
 

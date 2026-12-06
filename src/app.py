@@ -1,11 +1,11 @@
 import pygame
 
-import settings
-from states import ScreenState
-from startScreen import StartScreen
-from settingScreen import SettingScreen
-from gameScreen import GameScreen
-from flow import GameFlow
+from core import settings
+from core.states import ScreenState
+from screens.startScreen import StartScreen
+from screens.settingScreen import SettingScreen
+from screens.gameScreen import GameScreen
+from game.flow import GameFlow
 
 
 class App:
@@ -90,12 +90,10 @@ class App:
                 self.dialog.handle_event(event)
             return
         if event.key == pygame.K_ESCAPE:
-            if self.in_game():
-                self.flow.request_home()
-            elif self.state == ScreenState.SETTINGS:
-                self.navigate(ScreenState.START)
-            else:
-                self.quit_app()
+            if not settings.FULLSCREEN:
+                return
+            settings.FULLSCREEN = False
+            self.screen = self.create_screen()
             return
         if event.key == pygame.K_s and event.mod & pygame.KMOD_CTRL:
             if self.in_game():

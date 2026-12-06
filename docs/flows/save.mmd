@@ -1,0 +1,24 @@
+flowchart TD
+    A["flow.save()"] --> B{"Có session?"}
+    B -- không --> Z["Bỏ qua"]
+    B -- có --> C{"session.file_name?"}
+    C -- có (.data) --> D["session.save()<br/>ghi đè + xoá .tmp + saved_state = board"]
+    C -- chưa (.tmp hoặc mới) --> E["_ask_save_as(lambda: None)"]
+
+    F["flow.save_as()"] --> E
+    G["Ctrl+Shift+S"] --> F
+    H["Nút Save As (góc trên-trái)"] --> F
+
+    E --> I["Dialog Save As + TextBox<br/>(prefill unique_name('untitled'))"]
+    I --> J{"OK?"}
+    J -- Cancel --> Z
+    J -- OK --> K["_save_as_then(name)"]
+    K --> L{"name rỗng?"}
+    L -- đúng --> M["unique_name('untitled')"]
+    L -- sai --> N{"Đã tồn tại?"}
+    N -- đúng --> O["Dialog 'Name already exists'<br/>→ quay lại Save As"]
+    N -- sai --> P["session.save_as(name)<br/>→ user_data/saves/&lt;name&gt;.data"]
+    M --> P
+    P --> Q{"Đang trong luồng rời game?"}
+    Q -- đúng --> R["complete() → rời"]
+    Q -- sai --> S["Ở lại game, file mới được liên kết"]

@@ -1,0 +1,129 @@
+classDiagram
+    direction LR
+
+    class App {
+        +screens: dict
+        +state: ScreenState
+        +dialog: Dialog|None
+        +flow: GameFlow
+        +navigate(target)
+        +in_game() bool
+        +open_dialog(dialog)
+        +close_dialog()
+        +quit_app()
+        +handle_event(event)
+        +handle_key(event)
+        +step()
+        +run()
+    }
+
+    class GameFlow {
+        +store: SaveStore
+        +session: GameSession
+        +game: GameScreen
+        +new_game()
+        +after_move(board)
+        +save()
+        +save_as()
+        +tick()
+        +open_continue()
+        +continue_game(name)
+        +request_home()
+        +leave_settings(source)
+        +request_quit()
+        +open_settings()
+        +return_to_game()
+    }
+
+    class GameSession {
+        +board: Board
+        +file_path: str|None
+        +file_name: str|None
+        +saved_state: dict|None
+        +start_new()
+        +load(name)
+        +has_content() bool
+        +dirty() bool
+        +is_tmp() bool
+        +ensure_tmp()
+        +save() bool
+        +save_as(name) str
+        +tick(now) bool
+    }
+
+    class SaveStore {
+        +directory: str
+        +list_saves() list
+        +load(name) dict
+        +save(name, state) dict
+        +write(path, state) dict
+        +rename(old, new) str
+        +delete(name)
+        +exists(name) bool
+        +unique_name(base) str
+        +create_tmp(state) str
+        +delete_tmp()
+    }
+
+    class Screen {
+        +sprites: LayeredUpdates
+        +layout(surface)
+        +arrange(surface)
+        +handle_event(event)
+        +update()
+        +render(surface)
+        +background(surface)
+    }
+
+    class Dialog {
+        +title: str
+        +buttons: list
+        +widgets: list
+        +arrange(surface)
+        +render(surface)
+    }
+
+    class Board {
+        +grid
+        +moves
+        +current_player
+        +status
+        +last_move
+        +win_cells
+        +place(row, col) bool
+        +cell_at(pos)
+        +reset()
+        +to_state() dict
+        +load_state(state)
+    }
+
+    class GameScreen {
+        +board: Board
+        +status_label: Label
+        +save_button: Button
+        +save_as_button: Button
+        +new_game()
+        +after_move(board)
+    }
+
+    class FileListView {
+        +saves: list
+        +scroll: int
+        +arrange_content(area)
+        +handle_event(event)
+        +update()
+    }
+
+    App --> GameFlow : điều phối
+    App --> Screen : chứa 3 màn hình
+    App --> Dialog : overlay
+    GameFlow --> GameSession : sở hữu
+    GameFlow --> SaveStore : sở hữu
+    GameSession --> Board : liên kết
+    GameSession --> SaveStore : đọc/ghi
+    Dialog --> FileListView : widget
+    GameScreen --> Board : chứa
+    StartScreen --|> Screen
+    SettingScreen --|> Screen
+    GameScreen --|> Screen
+    Dialog --|> Screen

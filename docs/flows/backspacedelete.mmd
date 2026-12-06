@@ -1,0 +1,14 @@
+flowchart TD
+    A["KEYDOWN Backspace / Delete"] --> B["Xoá 1 lần (tôn trọng vùng chọn)"]
+    B --> C["_repeat_key = phím<br/>_repeat_at = now + REPEAT_DELAY_MS"]
+    C --> D["update(now) mỗi frame"]
+    D --> E{"Còn giữ phím?"}
+    E -- sai --> Z["không làm gì"]
+    E -- đúng --> F{"now >= _repeat_at?"}
+    F -- sai --> Z
+    F -- đúng --> G["Xoá thêm 1 lần"]
+    G --> H{"Có xoá được?"}
+    H -- đúng --> I["_repeat_at = now + REPEAT_INTERVAL_MS"]
+    H -- sai --> J["Dừng lặp"]
+    I --> D
+    K["KEYUP đúng phím, mất focus, hết chữ"] --> J

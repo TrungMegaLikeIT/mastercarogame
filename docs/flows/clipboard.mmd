@@ -1,0 +1,11 @@
+flowchart TD
+    A["Ctrl+C"] --> B{"Có vùng chọn?"}
+    B -- đúng --> C["Lấy text của vùng chọn"]
+    B -- sai --> D["Lấy toàn bộ text"]
+    C --> E["_clipboard_set(text)"]
+    D --> E
+    E --> F["pygame.scrap.put(SCRAP_TEXT, utf-8)<br/>try/except, fallback biến _CLIPBOARD"]
+    X["Ctrl+X"] --> X1["Như Ctrl+C rồi xoá vùng chọn / toàn bộ"]
+    V["Ctrl+V"] --> V1["pygame.scrap.get: decode utf-8"]
+    V1 --> V2["Bỏ ký tự điều khiển, tab đổi thành dấu cách"]
+    V2 --> V3["_insert: thay vùng chọn, cắt theo max_length"]

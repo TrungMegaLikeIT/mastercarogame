@@ -4,7 +4,7 @@ import os
 import re
 import time
 
-import assets
+from core import assets
 
 DATA_DIR = os.path.join(assets.ROOT, "user_data")
 SAVE_DIR = os.path.join(DATA_DIR, "saves")

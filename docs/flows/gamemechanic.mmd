@@ -1,0 +1,20 @@
+flowchart TD
+    A["Board.handle_event: MOUSEBUTTONDOWN trái"] --> B{"status == playing?"}
+    B -- sai --> Z["Bỏ qua"]
+    B -- đúng --> C["cell_at(pos)"]
+    C --> D{"Ô hợp lệ và trống?"}
+    D -- sai --> Z
+    D -- đúng --> E["Ghi moves + grid<br/>last_move = (row, col)"]
+    E --> F["_update_status()"]
+    F --> G{"_win_run() >= WIN_LENGTH?"}
+    G -- đúng --> H["status = x_wins / o_wins<br/>win_cells = chuỗi thắng"]
+    G -- sai --> I{"Bảng đầy?"}
+    I -- đúng --> J["status = draw"]
+    I -- sai --> K["status = playing"]
+    H --> L["Đổi current_player"]
+    J --> L
+    K --> L
+    L --> M["_redraw(): nền → last → win tiles → quân → hover"]
+    M --> N["on_move(self) → GameScreen.after_move"]
+    N --> O["status_label: Turn / X wins! / O wins! / Draw"]
+    O --> P["flow.after_move → session.ensure_tmp()"]

@@ -1,0 +1,9 @@
+flowchart TD
+    A["App.step() mỗi frame"] --> B["flow.tick()"]
+    B --> C{"session.tick()"}
+    C --> D{"file_path != None<br/>và có quân?"}
+    D -- sai --> Z["Không làm gì"]
+    D -- đúng --> E{"now - last_autosave<br/>&gt;= AUTOSAVE_MS / 1000 (45s)?"}
+    E -- sai --> Z
+    E -- đúng --> F["store.write(file_path, board.to_state())<br/>kể cả session.tmp"]
+    F --> G["saved_state = board.to_state()<br/>last_autosave = now<br/>(không còn dirty)"]

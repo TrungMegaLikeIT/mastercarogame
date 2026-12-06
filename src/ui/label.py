@@ -1,7 +1,7 @@
 import pygame
 
-import assets
-import settings
+from core import assets
+from core import settings
 
 
 class Label(pygame.sprite.Sprite):

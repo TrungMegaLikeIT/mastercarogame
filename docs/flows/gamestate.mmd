@@ -1,0 +1,33 @@
+stateDiagram-v2
+    [*] --> START
+
+    START --> GAME : New Game / flow.new_game()
+    START --> CONTINUE_DIALOG : Continue / flow.open_continue()
+    START --> SETTINGS : Settings
+
+    CONTINUE_DIALOG --> GAME : chọn 1 file / flow.continue_game(name)
+    CONTINUE_DIALOG --> START : Close
+
+    SETTINGS --> START : Back to Start (nguồn = START)
+    SETTINGS --> GAME : Back to Game
+    SETTINGS --> START : Back to Start (nguồn = GAME,<br/>qua guard thoát)
+
+    GAME --> START : Home (qua guard thoát)
+    GAME --> SETTINGS : Settings
+
+    note right of SETTINGS
+        Chỉ MỘT instance SettingScreen.
+        navigate(SETTINGS) gọi
+        configure(App.state) để
+        ẩn/hiện "Back to Game".
+    end note
+
+    note right of CONTINUE_DIALOG
+        Là App.dialog (overlay),
+        không phải ScreenState.
+    end note
+
+    note right of GAME
+        Esc không đổi màn hình:
+        chỉ đóng dialog hoặc thoát fullscreen.
+    end note

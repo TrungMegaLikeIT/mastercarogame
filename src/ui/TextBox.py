@@ -1,8 +1,8 @@
 """Single-line text input with caret, selection, clipboard and undo."""
 import pygame
 
-import assets
-import settings
+from core import assets
+from core import settings
 
 _CLIPBOARD = ""
 

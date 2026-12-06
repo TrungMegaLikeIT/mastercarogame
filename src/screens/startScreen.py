@@ -1,6 +1,6 @@
-import settings
-from screen import Screen
-from Button import Button
+from core import settings
+from core.screen import Screen
+from ui.Button import Button
 
 
 class StartScreen(Screen):

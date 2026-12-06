@@ -1,9 +1,9 @@
-import config
-import settings
-from screen import Screen
-from Button import Button
-from TextBox import TextBox
-from states import ScreenState
+from core import config
+from core import settings
+from core.screen import Screen
+from ui.Button import Button
+from ui.TextBox import TextBox
+from core.states import ScreenState
 
 
 class SettingScreen(Screen):

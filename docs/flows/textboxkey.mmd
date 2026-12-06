@@ -1,0 +1,23 @@
+flowchart TD
+    A["KEYDOWN khi focused"] --> B{"Return?"}
+    B -- đúng --> B1["defocus"]
+    B -- sai --> C{"Giữ Ctrl?"}
+    C -- đúng --> D{"match key"}
+    D -- "Z" --> D1["undo"]
+    D -- "Shift+Z / Y" --> D2["redo"]
+    D -- "A" --> D3["chọn toàn bộ"]
+    D -- "C / X" --> D4["copy / cut"]
+    D -- "V" --> D5["paste"]
+    D -- "Backspace" --> D6["xoá từ phía trước"]
+    D -- "Delete" --> D7["xoá từ phía sau"]
+    D -- "← / →" --> D8["dịch caret theo từ"]
+    D -- "Home / End" --> D9["về đầu / cuối"]
+    C -- sai --> E{"match key"}
+    E -- "← / →" --> E1["dịch caret 1 ký tự"]
+    E -- "Home / End" --> E2["về đầu / cuối"]
+    E -- "Backspace" --> E3["xoá 1 ký tự + bắt đầu lặp"]
+    E -- "Delete" --> E4["xoá 1 ký tự + bắt đầu lặp"]
+    E -- "Tab" --> E5["chèn TAB_SPACES dấu cách"]
+    E -- "phím khác" --> F{"event.unicode printable?"}
+    F -- đúng --> G["_insert(ký tự): thay vùng chọn, cắt theo max_length"]
+    F -- sai --> Z["bỏ qua"]

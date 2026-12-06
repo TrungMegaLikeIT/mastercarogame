@@ -1,0 +1,8 @@
+flowchart TD
+    A["_redraw()"] --> B["Clip vào vùng inset của panel"]
+    B --> C{"Có vùng chọn?"}
+    C -- đúng --> C1["Vẽ highlight SELECTION_COLOR"]
+    C -- sai --> D["Vẽ text với _scroll_offset<br/>cuộn ngang để caret luôn trong khung"]
+    C1 --> D
+    D --> E["Vẽ caret 2px<br/>nhấp nháy mỗi CARET_BLINK_MS"]
+    D --> F["Gọi on_change(text) khi nội dung đổi"]

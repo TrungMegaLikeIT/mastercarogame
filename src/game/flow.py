@@ -1,11 +1,11 @@
 """Navigation, dialogs and the save/leave guard."""
-from dialog import Dialog
-from fileListView import FileListView
-from saveStore import SaveStore, sanitize
-from session import GameSession
-from states import ScreenState
-from TextBox import TextBox
-import settings
+from ui.dialog import Dialog
+from ui.fileListView import FileListView
+from storage.saveStore import SaveStore, sanitize
+from game.session import GameSession
+from core.states import ScreenState
+from ui.TextBox import TextBox
+from core import settings
 
 
 class GameFlow:

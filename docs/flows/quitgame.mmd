@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    actor U as Người chơi
+    participant EV as Sự kiện
+    participant F as GameFlow
+    participant D as Dialog
+    participant S as GameSession
+
+    U->>EV: Home / X / Back-to-Start (từ game)
+    EV->>F: request_home() | request_quit() | leave_settings(GAME)
+    F->>D: Dialog("Do you want to quit?", Yes/No)
+    alt No
+        D->>F: close_dialog() (ở lại game)
+    else Yes
+        D->>F: _confirmed_leave(complete)
+        F->>S: is_tmp() hoặc dirty()?
+        alt Không (bàn trống hoặc file .data đã lưu)
+            F->>F: complete()
+        else Có
+            F->>D: Dialog("Save before leaving?", Save/Save As/Discard)
+            alt Save — đã có file .data
+                F->>S: save()
+                F->>F: complete()
+            else Save — chưa có tên (.tmp)
+                F->>F: _ask_save_as(complete)
+            else Save As
+                F->>D: Dialog("Save As", [OK, Cancel], TextBox)
+                F->>S: save_as(name)
+                F->>F: complete()
+            else Discard
+                F->>F: complete() (không ghi file)
+            end
+        end
+    end
+
+    Note over EV,F: Esc không vào luồng này — chỉ đóng dialog hoặc thoát fullscreen.

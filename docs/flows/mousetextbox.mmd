@@ -1,0 +1,13 @@
+flowchart TD
+    A["MOUSEBUTTONDOWN trái"] --> B{"Trong ô?"}
+    B -- sai --> B1["defocus"]
+    B -- đúng --> C{"editable?"}
+    C -- sai --> B1
+    C -- đúng --> D["focus + index = _index_at(pos)"]
+    D --> E{"clicks > 1?"}
+    E -- đúng --> E1["chọn cả từ (_word_span)"]
+    E -- sai --> F{"Giữ Shift?"}
+    F -- đúng --> F1["mở rộng vùng chọn tới index"]
+    F -- sai --> G["caret = anchor = index<br/>bắt đầu kéo (_dragging)"]
+    G --> H["MOUSEMOTION: caret = _index_at(pos)"]
+    H --> I["MOUSEBUTTONUP: _dragging = False"]

@@ -1,0 +1,27 @@
+flowchart TD
+    A["App.handle_event(event)"] --> B{"event.type"}
+    B -- QUIT --> C{"dialog != None?"}
+    C -- có --> D["close_dialog()<br/>(ở lại)"]
+    C -- không --> E{"in_game()?"}
+    E -- đúng --> F["flow.request_quit()"]
+    E -- sai --> G["quit_app() → running = False"]
+    B -- KEYDOWN --> H["App.handle_key(event)"]
+    B -- khác --> I{"dialog != None?"}
+    I -- có --> J["dialog.handle_event(event)"]
+    I -- không --> K["current.handle_event(event)"]
+
+    H --> H1{"F11?"}
+    H1 -- đúng --> H2["Đổi settings.FULLSCREEN<br/>+ tạo lại cửa sổ"]
+    H1 -- sai --> H3{"Esc?"}
+    H3 -- đúng --> H4{"dialog != None?"}
+    H4 -- có --> H5["close_dialog()<br/>(ở lại)"]
+    H4 -- sai --> H6{"Đang fullscreen?"}
+    H6 -- đúng --> H7["settings.FULLSCREEN = False<br/>+ tạo lại cửa sổ"]
+    H6 -- sai --> H8["không làm gì<br/>(Esc không thoát game)"]
+    H3 -- sai --> H11{"Ctrl+S trong game?"}
+    H11 -- đúng --> H12{"Shift?"}
+    H12 -- đúng --> H13["flow.save_as()"]
+    H12 -- sai --> H14["flow.save()"]
+    H11 -- sai --> H15{"dialog != None?"}
+    H15 -- có --> H16["dialog.handle_event(event)"]
+    H15 -- sai --> H17["current.handle_event(event)"]

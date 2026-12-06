@@ -5,7 +5,7 @@ import os
 SECTION = "User"
 KEY = "username"
 FILE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "user_data",
     "setting.ini",
 )

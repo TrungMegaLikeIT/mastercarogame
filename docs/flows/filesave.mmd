@@ -1,0 +1,13 @@
+stateDiagram-v2
+    state "Chưa có file" as None
+    state "session.tmp" as Tmp
+    state "&lt;tên&gt;.data" as Data
+
+    [*] --> None : New Game + session.start_new()
+    None --> Tmp : quân đầu tiên (ensure_tmp)
+    Tmp --> Tmp : mỗi nước đi / auto-save 45s
+    Tmp --> Data : Save As (Save trên .tmp = Save As)
+    Data --> Data : Save / auto-save
+    Tmp --> [*] : xoá .tmp (sau khi lưu thành công)
+    None --> Data : save_as trực tiếp
+    Data --> None : New Game (start_new)

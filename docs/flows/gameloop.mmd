@@ -1,0 +1,22 @@
+flowchart TD
+    A["main.py: pygame.init + font.init"] --> B["App()"]
+    B --> C["App.run()"]
+    C --> D{"self.running?"}
+    D -- sai --> Z["pygame.quit()"]
+    D -- đúng --> E["App.step()"]
+    E --> F["current = screens[state]"]
+    F --> G["current.layout(screen)"]
+    G --> H["Duyệt pygame.event.get()<br/>App.handle_event(event)"]
+    H --> I["current.layout(screen) lại<br/>(vị trí đúng ngay frame đầu)"]
+    I --> J["flow.tick() → auto-save"]
+    J --> K{"dialog != None?"}
+    K -- có --> L["dialog.layout + update"]
+    K -- không --> M["current.update()"]
+    L --> N["current.render(screen)<br/>(nền màn hình)"]
+    M --> N
+    N --> O{"dialog != None?"}
+    O -- có --> P["dialog.render(screen)<br/>(scrim + panel + nút)"]
+    O -- không --> Q["pygame.display.flip()"]
+    P --> Q
+    Q --> R["clock.tick(FPS)"]
+    R --> D

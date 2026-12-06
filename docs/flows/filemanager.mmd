@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    actor U as Người chơi
+    participant F as GameFlow
+    participant ST as SaveStore
+    participant D as Dialog
+    participant V as FileListView
+    participant S as GameSession
+    participant G as GameScreen
+
+    U->>F: Continue (StartScreen)
+    F->>ST: list_saves() (sort saved_at mới nhất trước)
+    alt Không có file
+        F->>D: Dialog("No saved games", [OK])
+    else Có file
+        F->>D: Dialog("Continue", [Close], widgets=[FileListView])
+        U->>V: click 1 dòng
+        V->>F: _open_save(name)
+        F->>D: close_dialog()
+        F->>S: load(name) → board.load_state()
+        F->>G: after_move(board) (cập nhật label)
+        F->>F: navigate(GAME)
+
+        U->>V: Rename
+        V->>F: _rename_save(name)
+        F->>D: Dialog("Rename", [OK, Cancel], TextBox)
+        F->>ST: rename(old, new)
+        Note right of F: tên trùng → Dialog "Name already exists"<br/>→ hỏi lại tên
+
+        U->>V: Delete
+        V->>F: _delete_save(name)
+        F->>D: Dialog("Delete this save?", [Yes, No])
+        F->>ST: delete(name)
+    end

@@ -1,8 +1,8 @@
 """Links the board to the save file of the current game."""
 import time
 
-import settings
-from saveStore import SaveStore, sanitize
+from core import settings
+from storage.saveStore import SaveStore, sanitize
 
 
 class GameSession:

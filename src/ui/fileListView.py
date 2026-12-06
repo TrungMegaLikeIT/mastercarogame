@@ -1,8 +1,8 @@
 """Scrollable list of saved games, shown inside the Continue dialog."""
 import pygame
 
-import assets
-import settings
+from core import assets
+from core import settings
 
 
 def _format_date(saved_at):

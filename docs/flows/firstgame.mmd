@@ -1,0 +1,26 @@
+sequenceDiagram
+    autonumber
+    actor U as Người chơi
+    participant SS as StartScreen
+    participant F as GameFlow
+    participant S as GameSession
+    participant G as GameScreen
+    participant B as Board
+    participant A as App
+
+    U->>SS: bấm "New Game"
+    SS->>F: new_game()
+    F->>S: start_new() (xoá session.tmp cũ)
+    F->>G: new_game()
+    G->>B: reset()
+    G->>G: after_move(board) → status_label = "Turn: X"
+    G->>F: after_move(board)
+    F->>S: ensure_tmp() (bàn trống → không tạo)
+    F->>A: navigate(GAME)
+
+    U->>B: click ô (7,7)
+    B->>B: place(7,7) → ghi moves, đổi lượt, vẽ lại
+    B->>G: on_move(board)
+    G->>G: status_label = "Turn: O"
+    G->>F: after_move(board)
+    F->>S: ensure_tmp() → tạo user_data/saves/session.tmp

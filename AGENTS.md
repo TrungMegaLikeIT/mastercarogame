@@ -7,8 +7,8 @@ grading requirements, not suggestions. `ARCHITECTURE.md` holds the design (class
 function specs, the 25 answered questions).
 
 ## Run
-- `python src/main.py` from the repo root. Modules are flat (`src/` is on `sys.path`) — no package,
-  build or codegen step.
+- `python src/main.py` from the repo root. `src/` is on `sys.path` and the code is split into
+  packages (`core/`, `ui/`, `screens/`, `game/`, `storage/`) — no build or codegen step.
 - Dependencies: `pip install -r requirements.txt` (`pygame-ce` only).
 - Headless regression check (no display needed): `python src/smoke_test.py`. Run it after touching
   screens, board, persistence or flow — the repo has no CI, so this is the safety net.
@@ -31,31 +31,43 @@ function specs, the 25 answered questions).
 - All tunables live in `settings.py`; new module files use camelCase (`saveStore.py`, `fileListView.py`).
 
 ## File map (`src/`, run everything from the repo root)
+Entry points stay at the top; everything else is grouped into packages (`core/`, `ui/`, `screens/`,
+`game/`, `storage/`). Imports look like `from core import settings`, `from ui.Button import Button`.
 - `main.py` — process bootstrap (`pygame.init` + `pygame.font.init` → `App().run()`).
 - `app.py` — `App(store=None)`: window, main loop, event routing (`handle_event`/`handle_key`), dialog
   overlay, `navigate()`, `in_game()`.
+- `smoke_test.py` — headless regression check.
+
+`core/` — shared foundations (never imports from the other packages):
+- `settings.py` — every tunable (display, UI, board, dialog, autosave).
+- `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
 - `states.py` — the `ScreenState` enum.
 - `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
   cached background.
+- `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
+
+`ui/` — reusable widgets placed on a screen:
+- `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
+- `TextBox.py` — editable text box (caret, selection, clipboard, undo/redo, key repeat, `on_change`).
+- `label.py` — text `Label` sprite.
+- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
+- `fileListView.py` — scrollable save list: name + date, Rename/Delete pills, wheel + draggable scrollbar.
+
+`screens/` — the three scenes (inherit `core.screen.Screen`):
 - `startScreen.py` — New Game / Continue / Settings.
 - `settingScreen.py` — `configure(source_state)`, username box, Back to Game / Back to Start.
 - `gameScreen.py` — board + status label + Save / Save As (top-left) + Home / Settings; `after_move()`
   updates the label and tells the flow (`.tmp` creation).
+
+`game/` — rules and session coordination:
 - `board.py` — `Board`: grid, `moves`, `current_player`, `status`, `last_move`, `win_cells`;
   `place()`, `cell_at()`, `reset()`, `to_state()`/`load_state()`; hover/last/win tiles, pieces
   `x_red.png`/`o_blue.png`; `WIN_LENGTH` in a row wins, full board draws.
-- `label.py` — text `Label` sprite.
-- `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
-- `TextBox.py` — generic editable text box (caption, max length, `on_change`, blinking cursor).
-- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
-- `fileListView.py` — scrollable save list: name + date, Rename/Delete pills, wheel + draggable scrollbar.
 - `flow.py` — `GameFlow`: new game, continue, save / save as, leave guard, autosave tick.
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `dirty`, `ensure_tmp()`, save, autosave.
+
+`storage/` — disk IO:
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
-- `settings.py` — every tunable (display, UI, board, dialog, autosave).
-- `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
-- `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
-- `smoke_test.py` — headless regression check.
 
 ## Verified behavior (see `smoke_test.py`)
 - Start screen is the initial scene: **New Game → GAME, Continue → save list, Settings → SETTINGS**.
@@ -64,7 +76,7 @@ function specs, the 25 answered questions).
 - ≥ `WIN_LENGTH` (5) in a row wins and locks the board; a full board without a line is a draw.
 - Settings: from START one button "Back to Start" and an editable username box; from GAME also
   "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).
-- Leaving the game (Home, Back to Start reached from GAME, **Esc**, window **QUIT**) asks
+- Leaving the game (Home, Back to Start reached from GAME, window **QUIT**) asks
   "Do you want to quit?" — **Yes** → save flow then leave, **No** → stay (closes the dialog).
   The save flow ("Save before leaving?") appears only when the session is a `.tmp` or has unsaved
   changes: **Save** (nameless session behaves as Save As) / **Save As** / **Discard** (Discard is
@@ -72,7 +84,8 @@ function specs, the 25 answered questions).
 - A new game creates `saves/session.tmp` on its **first stone**; autosave runs every
   `settings.AUTOSAVE_MS` (45 s) into the currently linked file and marks the session clean; the `.tmp`
   is deleted after a real save. Continue lists only `.data` files, newest first, with rename/delete.
-- Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow, **F11** fullscreen.
+- Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **F11** fullscreen. **Esc** only closes an open
+  dialog or leaves fullscreen — it never quits the game or changes screens.
 - Text fields (username, Save As / Rename names) behave like a small text editor: arrows,
   Ctrl+arrows, Home/End, Shift-selection (Shift/Ctrl+Shift+arrows, Shift+Home/End), Ctrl+A,
   double-click word, Shift+click, mouse drag, Backspace/Delete, Ctrl+Backspace/Ctrl+Delete,
