@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MMD Viewer — Caro</title>
+<style>
+  :root { --bar: 52px; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #0d1626; color: #dbe6f3;
+    font: 13px/1.4 "Segoe UI", Arial, sans-serif;
+  }
+  #bar {
+    position: fixed; inset: 0 0 auto 0; height: var(--bar); display: flex; align-items: center;
+    gap: 10px; padding: 0 12px; background: #132238; border-bottom: 1px solid #22334f; z-index: 10;
+  }
+  #bar .grow { flex: 1; }
+  #bar .btn, button, select {
+    background: #1d3050; color: #e6eef8; border: 1px solid #2c4468; border-radius: 6px;
+    padding: 6px 10px; font: inherit; cursor: pointer; line-height: 1.2;
+  }
+  #bar .btn:hover, button:hover, select:hover { background: #26405f; }
+  button:active { transform: translateY(1px); }
+  input[type=file] { display: none; }
+  #name { color: #8ea8c8; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #zoomLabel { min-width: 62px; text-align: center; color: #a9c1dd; font-variant-numeric: tabular-nums; }
+
+  #viewport {
+    position: absolute; inset: var(--bar) 0 26px 0; overflow: hidden; cursor: grab; touch-action: none;
+    background: radial-gradient(circle at 30% 20%, #16233a, #0b1220 70%);
+  }
+  #viewport.dragging { cursor: grabbing; }
+
+  #stage {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform;
+    background: #ffffff; padding: 40px; border-radius: 10px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .45);
+  }
+  #stage:empty { display: none; }
+  #stage svg { display: block; max-width: none !important; }
+
+  #hint {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 10px; color: #7f97b5; text-align: center; padding: 24px;
+    pointer-events: none;
+  }
+  #hint b { color: #c7d8ec; font-size: 16px; }
+
+  #drop {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(40, 90, 160, .28); border: 3px dashed #5a9be0; z-index: 20; font-size: 22px;
+  }
+  #drop.on { display: flex; }
+
+  #status {
+    position: fixed; inset: auto 0 0 0; height: 26px; display: flex; align-items: center; gap: 18px;
+    padding: 0 12px; background: #101c2e; border-top: 1px solid #1f2f47; color: #7f97b5;
+    font-size: 12px; z-index: 10; white-space: nowrap; overflow: hidden;
+  }
+  #error { color: #ff9c9c; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <label class="btn" for="file">Mở file .mmd…</label>
+  <input id="file" type="file" accept=".mmd,.md,.txt,text/plain" />
+
+  <select id="samples" title="Mở nhanh sơ đồ trong docs/flows (chỉ hoạt động khi chạy qua http)">
+    <option value="">— sơ đồ mẫu —</option>
+  </select>
+
+  <button id="zoomOut" title="Thu nhỏ (−)">−</button>
+  <span id="zoomLabel">100%</span>
+  <button id="zoomIn" title="Phóng to (+)">+</button>
+  <button id="fit" title="Vừa màn hình (F)">Fit</button>
+  <button id="reset" title="Về 100% và canh giữa (0)">100%</button>
+
+  <span class="grow"></span>
+  <span id="name">chưa mở file</span>
+</div>
+
+<div id="viewport">
+  <div id="stage"></div>
+  <div id="hint">
+    <b>Kéo file .mmd vào cửa sổ</b>
+    <span>hoặc bấm “Mở file .mmd…” · lăn chuột để zoom quanh con trỏ · giữ chuột trái để di chuyển</span>
+    <span>phím tắt: + / − / 0 / F</span>
+  </div>
+</div>
+
+<div id="drop">Thả file .mmd để xem</div>
+
+<div id="status">
+  <span id="stats">—</span>
+  <span id="error"></span>
+</div>
+
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+mermaid.initialize({
+  startOnLoad: false,
+  theme: "default",
+  securityLevel: "loose",
+  maxEdges: 2000,
+  maxTextSize: 5000000,
+  flowchart: { htmlLabels: true, useMaxWidth: false },
+  sequence: { useMaxWidth: false },
+  class: { useMaxWidth: false },
+  state: { useMaxWidth: false },
+});
+
+const viewport = document.getElementById("viewport");
+const stage = document.getElementById("stage");
+const hint = document.getElementById("hint");
+const nameEl = document.getElementById("name");
+const statsEl = document.getElementById("stats");
+const errorEl = document.getElementById("error");
+const zoomLabel = document.getElementById("zoomLabel");
+const drop = document.getElementById("drop");
+
+const SAMPLES = [
+  "class", "gameloop", "eventhandling", "gamestate",
+  "firstgame", "gamemechanic", "filemanager", "quitgame", "save", "autosave", "filesave",
+  "textboxfocus", "textboxkey", "backspacedelete", "mousetextbox", "undoredo", "clipboard", "caret",
+  "call_graph", "call_graph2",
+];
+
+const MIN_SCALE = 0.02;
+const MAX_SCALE = 40;
+
+let scale = 1;
+let tx = 0;
+let ty = 0;
+let naturalW = 1000;   // kích thước svg (chưa tính padding của #stage)
+let naturalH = 700;
+let renderSeq = 0;
+
+function apply() {
+  stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+  zoomLabel.textContent = Math.round(scale * 100) + "%";
+}
+
+function setScale(next, anchorX, anchorY) {
+  next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next));
+  const vx = anchorX === undefined ? viewport.clientWidth / 2 : anchorX;
+  const vy = anchorY === undefined ? viewport.clientHeight / 2 : anchorY;
+  tx = vx - ((vx - tx) / scale) * next;
+  ty = vy - ((vy - ty) / scale) * next;
+  scale = next;
+  apply();
+}
+
+function center() {
+  const w = naturalW * scale;
+  const h = naturalH * scale;
+  tx = (viewport.clientWidth - w) / 2;
+  ty = (viewport.clientHeight - h) / 2;
+  apply();
+}
+
+function fit() {
+  if (!stage.firstElementChild) return;
+  const pad = 48;
+  const ratio = Math.min(
+    (viewport.clientWidth - pad) / naturalW,
+    (viewport.clientHeight - pad) / naturalH,
+  );
+  scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, ratio));
+  center();
+}
+
+async function render(text, label) {
+  errorEl.textContent = "";
+  statsEl.textContent = "Đang render " + label + "…";
+  const id = "mmd_" + (++renderSeq);
+  try {
+    const { svg } = await mermaid.render(id, text);
+    stage.innerHTML = svg;
+
+    const el = stage.querySelector("svg");
+    const box = el.viewBox && el.viewBox.baseVal;
+    naturalW = box && box.width ? box.width : el.getBoundingClientRect().width;
+    naturalH = box && box.height ? box.height : el.getBoundingClientRect().height;
+    el.setAttribute("width", naturalW);
+    el.setAttribute("height", naturalH);
+
+    hint.style.display = "none";
+    nameEl.textContent = label;
+
+    const edges = (text.match(/^\s*\S+\s*(-\.-+>|-->|---|==>|-.->)\s*\S+/gm) || []).length;
+    const nodes = (text.match(/^\s*\S+\s*[\[\(\{]/gm) || []).length;
+    statsEl.textContent =
+      `${label} · ~${nodes} nút · ~${edges} cạnh · ${Math.round(naturalW)}×${Math.round(naturalH)}px`;
+    fit();
+  } catch (err) {
+    console.error(err);
+    statsEl.textContent = "—";
+    errorEl.textContent = "Lỗi render: " + (err && err.message ? err.message : String(err));
+  }
+}
+
+/* ---- mở file ---- */
+document.getElementById("file").addEventListener("change", async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (file) await render(await file.text(), file.name);
+  event.target.value = "";
+});
+
+/* ---- kéo thả ---- */
+let dragDepth = 0;
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("dragenter", (event) => {
+  event.preventDefault();
+  dragDepth += 1;
+  drop.classList.add("on");
+});
+window.addEventListener("dragleave", () => {
+  dragDepth -= 1;
+  if (dragDepth <= 0) {
+    dragDepth = 0;
+    drop.classList.remove("on");
+  }
+});
+window.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  drop.classList.remove("on");
+  const file = event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) await render(await file.text(), file.name);
+});
+
+/* ---- sơ đồ mẫu (chỉ khi mở qua http) ---- */
+const select = document.getElementById("samples");
+select.insertAdjacentHTML(
+  "beforeend",
+  SAMPLES.map((name) => `<option value="${name}">${name}.mmd</option>`).join(""),
+);
+select.addEventListener("change", async () => {
+  const name = select.value;
+  if (!name) return;
+  try {
+    const response = await fetch(`flows/${name}.mmd`, { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    await render(await response.text(), name + ".mmd");
+  } catch (err) {
+    errorEl.textContent =
+      `Không đọc được flows/${name}.mmd — hãy chạy "python -m http.server 8000" trong thư mục docs.`;
+  }
+});
+
+/* ---- zoom bằng lăn chuột ---- */
+viewport.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+    setScale(scale * factor, event.clientX - rect.left, event.clientY - rect.top);
+  },
+  { passive: false },
+);
+
+/* ---- kéo để di chuyển ---- */
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+
+viewport.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  dragging = true;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  viewport.classList.add("dragging");
+  viewport.setPointerCapture(event.pointerId);
+});
+
+viewport.addEventListener("pointermove", (event) => {
+  if (!dragging) return;
+  tx += event.clientX - lastX;
+  ty += event.clientY - lastY;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  apply();
+});
+
+function endDrag(event) {
+  if (!dragging) return;
+  dragging = false;
+  viewport.classList.remove("dragging");
+  try {
+    viewport.releasePointerCapture(event.pointerId);
+  } catch (err) {
+    /* ignore */
+  }
+}
+viewport.addEventListener("pointerup", endDrag);
+viewport.addEventListener("pointercancel", endDrag);
+
+/* ---- nút và phím tắt ---- */
+document.getElementById("zoomIn").addEventListener("click", () => setScale(scale * 1.25));
+document.getElementById("zoomOut").addEventListener("click", () => setScale(scale / 1.25));
+document.getElementById("fit").addEventListener("click", fit);
+document.getElementById("reset").addEventListener("click", () => {
+  scale = 1;
+  center();
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.target.matches("input, select, textarea")) return;
+  if (event.key === "+" || event.key === "=") setScale(scale * 1.25);
+  else if (event.key === "-" || event.key === "_") setScale(scale / 1.25);
+  else if (event.key === "0") {
+    scale = 1;
+    center();
+  } else if (event.key.toLowerCase() === "f") fit();
+});
+</script>
+</body>
+</html>

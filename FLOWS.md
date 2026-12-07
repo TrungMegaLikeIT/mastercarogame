@@ -11,6 +11,8 @@ GitLab và VS Code (extension Mermaid) render trực tiếp.
 | Sơ đồ | File | Nội dung |
 |---|---|---|
 | Class diagram | [class.mmd](docs/flows/class.mmd) | Quan hệ giữa `App`, `Screen` + 3 màn hình, `Dialog`, `FileListView`, `Board`, `Button`, `Label`, `TextBox`, `GameFlow`, `GameSession`, `SaveStore` |
+| Call graph | [call_graph.mmd](docs/flows/call_graph.mmd) | 174 hàm/phương thức, 555 lời gọi — sinh từ `out.json` |
+| Call graph (top-down) | [call_graph2.mmd](docs/flows/call_graph2.mmd) | Cây gọi hàm từ `main()`: 121 nút, 63 hàm được mở rộng; **mỗi cạnh có ghi chú** việc gọi hàm để làm gì; `↺` = hàm đã xuất hiện ở nhánh khác |
 | Vòng lặp chính | [gameloop.mmd](docs/flows/gameloop.mmd) | `App.run` → `step`: layout → xử lý event → `flow.tick` → update → render (kèm dialog) → flip |
 | Định tuyến sự kiện | [eventhandling.mmd](docs/flows/eventhandling.mmd) | `QUIT`, `F11`, `Esc`, `Ctrl+S` / `Ctrl+Shift+S`, chuột; ưu tiên dialog đang mở |
 | Chuyển màn hình | [gamestate.mmd](docs/flows/gamestate.mmd) | `ScreenState` START / SETTINGS / GAME, Continue dialog, `configure(source_state)` |

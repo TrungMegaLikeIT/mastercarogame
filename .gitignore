@@ -1,10 +1,7 @@
 __pycache__/
-demo/
 assets/kenney_boardgame-pack/
 assets/kenney_ui-pack/
 assets/removed/
 user_data/
-AGENTS.md
-ARCHITECTURE.md
 note.md
-
+.opencode/

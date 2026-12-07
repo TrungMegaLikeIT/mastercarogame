@@ -1,0 +1,250 @@
+%% Call graph dạng cây, đi từ entry point main() theo out.json.
+%% Mỗi hàm được mở rộng (liệt kê các hàm nó gọi) đúng một lần.
+%% Nhánh có hậu tố ↺ là hàm đã xuất hiện ở nơi khác (không mở rộng lại).
+%% Ghi chú trên mỗi cạnh: việc gọi hàm đích để làm gì.
+flowchart TD
+    classDef entry fill:#b7f0c0,stroke:#2f7d4f,stroke-width:2px;
+    classDef repeat stroke-dasharray: 5 5,color:#777;
+    n1["main.main"]
+    n2["app.App.__init__"]
+    n1 -->|"tạo App: cửa sổ, clock, 3 màn hình, flow"| n2
+    n3["app.App.create_screen"]
+    n2 -->|"mở cửa sổ pygame (windowed/fullscreen)"| n3
+    n4["flow.GameFlow.__init__"]
+    n2 -->|"tạo GameFlow + SaveStore"| n4
+    n5["saveStore.SaveStore.__init__"]
+    n4 -->|"tạo store (user_data/saves)"| n5
+    n6["flow.GameFlow.set_game"]
+    n2 -->|"gắn GameScreen vào flow"| n6
+    n7["session.GameSession.__init__"]
+    n6 -->|"tạo session cho bàn cờ"| n7
+    n8["saveStore.SaveStore.__init__  ↺"]
+    n7 -->|"store mặc định khi không truyền"| n8
+    n9["gameScreen.GameScreen.__init__"]
+    n2 -->|"dựng màn hình chơi"| n9
+    n10["Button.__init__"]
+    n9 -->|"tạo nút Save / Save As / Home / Settings"| n10
+    n11["Button._brighten"]
+    n10 -->|"tạo ảnh hover (làm sáng)"| n11
+    n12["TextBox.copy"]
+    n11 -->|"Surface.copy() — out.json gán nhầm"| n12
+    n13["TextBox._selection"]
+    n12 -->|"lấy vùng chọn để copy"| n13
+    n14["TextBox._clipboard_set"]
+    n12 -->|"ghi text vào clipboard"| n14
+    n15["Button._build_image"]
+    n10 -->|"dựng ảnh nút từ 9-slice + nhãn"| n15
+    n16["Button._fit_text"]
+    n15 -->|"cắt bớt nhãn nếu quá rộng"| n16
+    n17["board.Board.size"]
+    n16 -->|"đo chữ/khung — out.json gán nhầm"| n17
+    n18["board.Board.size  ↺"]
+    n16 -->|"đo chữ/khung — out.json gán nhầm"| n18
+    n19["Button._text_color"]
+    n15 -->|"chọn màu chữ theo độ sáng nền"| n19
+    n20["Button._dim"]
+    n10 -->|"tạo ảnh disabled"| n20
+    n21["TextBox.copy  ↺"]
+    n20 -->|"Surface.copy() — out.json gán nhầm"| n21
+    n22["Button.__init__  ↺"]
+    n9 -->|"tạo nút Save / Save As / Home / Settings"| n22
+    n23["Button.__init__  ↺"]
+    n9 -->|"tạo nút Save / Save As / Home / Settings"| n23
+    n24["Button.__init__  ↺"]
+    n9 -->|"tạo nút Save / Save As / Home / Settings"| n24
+    n25["board.Board.__init__"]
+    n9 -->|"tạo bàn cờ 15×15"| n25
+    n26["TextBox.copy  ↺"]
+    n25 -->|"Surface.copy() — out.json gán nhầm"| n26
+    n27["board.Board._create_grid"]
+    n25 -->|"vẽ lưới ô từ cell_empty.png"| n27
+    n28["board.Board._cell_topleft"]
+    n27 -->|"tính toạ độ từng ô"| n28
+    n29["board.Board._load_image"]
+    n27 -->|"nạp/cache ảnh ô"| n29
+    n30["board.Board._load_image  ↺"]
+    n25 -->|"nạp quân X/O + tile hover/last/win"| n30
+    n31["board.Board._load_image  ↺"]
+    n25 -->|"nạp quân X/O + tile hover/last/win"| n31
+    n32["board.Board._load_image  ↺"]
+    n25 -->|"nạp quân X/O + tile hover/last/win"| n32
+    n33["board.Board._load_image  ↺"]
+    n25 -->|"nạp quân X/O + tile hover/last/win"| n33
+    n34["board.Board._load_image  ↺"]
+    n25 -->|"nạp quân X/O + tile hover/last/win"| n34
+    n35["gameScreen.GameScreen.after_move"]
+    n9 -->|"truyền callback on_move (chưa gọi)"| n35
+    n36["gameScreen.GameScreen._status_text"]
+    n35 -->|"tính chuỗi Turn / X wins / Draw"| n36
+    n37["gameScreen.GameScreen.after_move  ↺"]
+    n35 -->|"thực chất là flow.after_move → ensure_tmp"| n37
+    n38["label.Label.__init__"]
+    n9 -->|"tạo label trạng thái"| n38
+    n39["settingScreen.SettingScreen.__init__"]
+    n2 -->|"dựng màn hình settings"| n39
+    n40["Button.__init__  ↺"]
+    n39 -->|"nút Back to Game / Back to Start"| n40
+    n41["Button.__init__  ↺"]
+    n39 -->|"nút Back to Game / Back to Start"| n41
+    n42["TextBox.__init__"]
+    n39 -->|"ô username (setting.ini)"| n42
+    n43["TextBox.set_text"]
+    n42 -->|"đặt text ban đầu, caret ở cuối"| n43
+    n44["TextBox._redraw"]
+    n43 -->|"vẽ lại nội dung"| n44
+    n45["TextBox._scroll_offset"]
+    n44 -->|"cuộn ngang giữ caret trong khung"| n45
+    n46["board.Board.size  ↺"]
+    n45 -->|"đo bề rộng chữ — out.json gán nhầm"| n46
+    n47["TextBox._selection  ↺"]
+    n44 -->|"lấy vùng chọn để tô highlight"| n47
+    n48["board.Board.size  ↺"]
+    n44 -->|"get_size() của surface — gán nhầm"| n48
+    n49["board.Board.size  ↺"]
+    n44 -->|"get_size() của surface — gán nhầm"| n49
+    n50["board.Board.size  ↺"]
+    n44 -->|"get_size() của surface — gán nhầm"| n50
+    n51["startScreen.StartScreen.__init__"]
+    n2 -->|"dựng màn hình bắt đầu"| n51
+    n52["Button.__init__  ↺"]
+    n51 -->|"New Game / Continue / Settings"| n52
+    n53["Button.__init__  ↺"]
+    n51 -->|"New Game / Continue / Settings"| n53
+    n54["Button.__init__  ↺"]
+    n51 -->|"New Game / Continue / Settings"| n54
+    n55["app.App.run"]
+    n1 -->|"vào vòng lặp chính"| n55
+    n56["app.App.step"]
+    n55 -->|"một frame: layout→event→update→render"| n56
+    n57["app.App.handle_event"]
+    n56 -->|"xử lý từng event"| n57
+    n58["app.App.close_dialog"]
+    n57 -->|"QUIT khi dialog mở → đóng dialog"| n58
+    n59["app.App.handle_event  ↺"]
+    n57 -->|"chuyển event cho dialog/màn hình"| n59
+    n60["app.App.handle_event  ↺"]
+    n57 -->|"chuyển event cho dialog/màn hình"| n60
+    n61["app.App.handle_key"]
+    n57 -->|"event phím → xử lý phím tắt"| n61
+    n62["app.App.close_dialog  ↺"]
+    n61 -->|"Esc đóng dialog"| n62
+    n63["app.App.create_screen  ↺"]
+    n61 -->|"F11 / Esc thoát fullscreen → tạo lại cửa sổ"| n63
+    n64["app.App.create_screen  ↺"]
+    n61 -->|"F11 / Esc thoát fullscreen → tạo lại cửa sổ"| n64
+    n65["app.App.handle_event  ↺"]
+    n61 -->|"phím còn lại → chuyển cho dialog/màn hình"| n65
+    n66["app.App.handle_event  ↺"]
+    n61 -->|"phím còn lại → chuyển cho dialog/màn hình"| n66
+    n67["app.App.in_game"]
+    n61 -->|"đang ở GAME hoặc SETTINGS-từ-GAME?"| n67
+    n68["app.App.in_game  ↺"]
+    n57 -->|"QUIT: chỉ hỏi thoát khi đang chơi"| n68
+    n69["app.App.quit_app"]
+    n57 -->|"QUIT ngoài game → thoát ngay"| n69
+    n70["flow.GameFlow.request_quit"]
+    n57 -->|"QUIT trong game → mở guard thoát"| n70
+    n71["flow.GameFlow._guard_leave"]
+    n70 -->|"hiện dialog 'Do you want to quit?'"| n71
+    n72["app.App.open_dialog"]
+    n71 -->|"gắn dialog modal"| n72
+    n73["dialog.Dialog.__init__"]
+    n71 -->|"tạo dialog Yes/No"| n73
+    n74["Button.__init__  ↺"]
+    n73 -->|"tạo các nút hành động"| n74
+    n75["flow.GameFlow._confirmed_leave"]
+    n71 -->|"Yes → đi tiếp luồng lưu"| n75
+    n76["app.App.close_dialog  ↺"]
+    n75 -->|"đóng dialog trước khi xử lý"| n76
+    n77["flow.GameFlow._ask_save"]
+    n75 -->|"có .tmp/dirty → hỏi lưu"| n77
+    n78["app.App.open_dialog  ↺"]
+    n77 -->|"mở dialog 'Save before leaving?'"| n78
+    n79["dialog.Dialog.__init__  ↺"]
+    n77 -->|"tạo dialog Save / Save As / Discard"| n79
+    n80["flow.GameFlow._leave_without_saving"]
+    n77 -->|"Discard → rời không lưu"| n80
+    n81["app.App.close_dialog  ↺"]
+    n80 -->|"đóng dialog"| n81
+    n82["flow.GameFlow._save_and_leave"]
+    n77 -->|"Save → lưu rồi rời"| n82
+    n83["app.App.close_dialog  ↺"]
+    n82 -->|"đóng dialog lưu"| n83
+    n84["flow.GameFlow._ask_save_as"]
+    n82 -->|"chưa có tên file → hỏi tên"| n84
+    n85["flow.GameFlow._ask_name"]
+    n84 -->|"mở dialog nhập tên"| n85
+    n86["TextBox.__init__  ↺"]
+    n85 -->|"tạo ô nhập tên file"| n86
+    n87["TextBox.activate"]
+    n85 -->|"focus ô nhập"| n87
+    n88["TextBox._redraw  ↺"]
+    n87 -->|"vẽ lại + bật caret"| n88
+    n89["app.App.close_dialog  ↺"]
+    n85 -->|"đóng dialog cũ"| n89
+    n90["app.App.open_dialog  ↺"]
+    n85 -->|"mở dialog 'Save As'"| n90
+    n91["dialog.Dialog.__init__  ↺"]
+    n85 -->|"tạo dialog OK/Cancel + TextBox"| n91
+    n92["flow.GameFlow._save_as_then"]
+    n84 -->|"OK → xử lý tên vừa nhập"| n92
+    n93["app.App.close_dialog  ↺"]
+    n92 -->|"đóng dialog nhập"| n93
+    n94["app.App.open_dialog  ↺"]
+    n92 -->|"mở dialog báo lỗi"| n94
+    n95["dialog.Dialog.__init__  ↺"]
+    n92 -->|"tạo dialog 'Name already exists'"| n95
+    n96["flow.GameFlow._ask_save_as  ↺"]
+    n92 -->|"trùng tên → hỏi lại"| n96
+    n97["flow.GameFlow.save_as"]
+    n92 -->|"lưu thành tên mới"| n97
+    n98["flow.GameFlow._ask_save_as  ↺"]
+    n97 -->|"mở dialog Save As (ở lại game)"| n98
+    n99["saveStore.SaveStore.exists"]
+    n92 -->|"kiểm tra trùng tên"| n99
+    n100["saveStore.SaveStore.path"]
+    n99 -->|"tính đường dẫn .data"| n100
+    n101["saveStore.sanitize"]
+    n100 -->|"làm sạch tên file"| n101
+    n102["saveStore.SaveStore.unique_name"]
+    n92 -->|"tên rỗng → untitled/_1/_2…"| n102
+    n103["saveStore.SaveStore.exists  ↺"]
+    n102 -->|"dò tên chưa tồn tại"| n103
+    n104["saveStore.SaveStore.exists  ↺"]
+    n102 -->|"dò tên chưa tồn tại"| n104
+    n105["saveStore.sanitize  ↺"]
+    n102 -->|"chuẩn hoá tên gốc"| n105
+    n106["saveStore.sanitize  ↺"]
+    n92 -->|"chuẩn hoá tên trước khi lưu"| n106
+    n107["saveStore.SaveStore.unique_name  ↺"]
+    n84 -->|"gợi ý tên mặc định"| n107
+    n108["flow.GameFlow.save"]
+    n82 -->|"lưu vào file đang liên kết"| n108
+    n109["flow.GameFlow._ask_save_as  ↺"]
+    n108 -->|"chưa có tên → Save As"| n109
+    n110["flow.GameFlow.save  ↺"]
+    n108 -->|"thực chất là session.save() ghi file"| n110
+    n111["flow.GameFlow._save_as"]
+    n77 -->|"Save As trong luồng thoát"| n111
+    n112["app.App.close_dialog  ↺"]
+    n111 -->|"đóng dialog lưu"| n112
+    n113["flow.GameFlow._ask_save_as  ↺"]
+    n111 -->|"hỏi tên file mới"| n113
+    n114["session.GameSession.dirty"]
+    n75 -->|"có thay đổi chưa lưu?"| n114
+    n115["board.Board.to_state"]
+    n114 -->|"chụp trạng thái bàn để so sánh"| n115
+    n116["session.GameSession.has_content"]
+    n114 -->|"chưa lưu lần nào → có quân?"| n116
+    n117["session.GameSession.is_tmp"]
+    n75 -->|"phiên mới (.tmp) luôn hỏi lưu"| n117
+    n118["screen.Screen.layout"]
+    n56 -->|"canh sprite theo kích thước cửa sổ"| n118
+    n119["screen.Screen.arrange"]
+    n118 -->|"sắp xếp lại khi kích thước đổi"| n119
+    n120["screen.Screen.layout  ↺"]
+    n56 -->|"canh sprite theo kích thước cửa sổ"| n120
+    n121["screen.Screen.layout  ↺"]
+    n56 -->|"canh sprite theo kích thước cửa sổ"| n121
+    class n1 entry;
+    class n8,n18,n21,n22,n23,n24,n26,n30,n31,n32,n33,n34,n37,n40,n41,n46,n47,n48,n49,n50,n52,n53,n54,n59,n60,n62,n63,n64,n65,n66,n68,n74,n76,n78,n79,n81,n83,n86,n88,n89,n90,n91,n93,n94,n95,n96,n98,n103,n104,n105,n106,n107,n109,n110,n112,n113,n120,n121 repeat;

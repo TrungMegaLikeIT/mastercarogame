@@ -1,0 +1,9 @@
+{
+  "excludes": [
+    "assets/",
+    "docs/screenshots/",
+    "!ARCHITECTURE.md",
+    "!note.md"
+  ],
+  "gitignore": true
+}
