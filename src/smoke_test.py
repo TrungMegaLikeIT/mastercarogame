@@ -17,7 +17,7 @@ from app import App
 from board import Board
 from fileListView import FileListView
 from saveStore import SaveStore
-from states import ScreenState
+from states import PlayMode, ScreenState
 
 
 def click(app, pos):
@@ -50,22 +50,43 @@ def main():
 
     save_dir = os.path.join(directory, "saves")
     store = SaveStore(save_dir)
-    app = App(store=store)
+    class TestOpponent:
+        def choose_move(self, board):
+            return (0, 0)
+
+    app = App(store=store, opponent=TestOpponent())
     app.step()
     assert app.state == ScreenState.START
     start = app.screens[ScreenState.START]
     assert [button.text for button in start.buttons] == [
-        "New Game",
-        "Continue",
+        "Single Mode",
+        "Multi Mode",
         "Settings",
     ]
-    assert start.new_game_button.rect.size == (
+    single_button, multi_button, settings_button = start.buttons
+    multi_menu = app.screens[ScreenState.MULTI_MODE]
+    offline_button, online_button, _ = multi_menu.buttons
+    offline = app.screens[ScreenState.OFFLINE]
+    new_game_button, continue_button, _ = offline.buttons
+
+    def open_offline(button):
+        if app.state == ScreenState.START:
+            click(app, multi_button.rect.center)
+            assert app.state == ScreenState.MULTI_MODE
+            assert not online_button.enabled
+            click(app, online_button.rect.center)
+            assert app.state == ScreenState.MULTI_MODE
+            click(app, offline_button.rect.center)
+        assert app.state == ScreenState.OFFLINE
+        click(app, button.rect.center)
+
+    assert multi_button.rect.size == (
         settings.BUTTON_WIDTH,
         settings.BUTTON_HEIGHT,
     )
 
     # Settings from the start screen: one button, editable username box.
-    click(app, start.settings_button.rect.center)
+    click(app, settings_button.rect.center)
     assert app.state == ScreenState.SETTINGS
     screen_settings = app.screens[ScreenState.SETTINGS]
     assert screen_settings.buttons == [screen_settings.start_button]
@@ -90,7 +111,7 @@ def main():
     assert app.state == ScreenState.START
 
     # New Game -> game screen.
-    click(app, start.new_game_button.rect.center)
+    open_offline(new_game_button)
     assert app.state == ScreenState.GAME
     game = app.screens[ScreenState.GAME]
     app.step()
@@ -224,7 +245,7 @@ def main():
     assert app.dialog.title == "Do you want to quit?"
     click(app, dialog_button("Yes").rect.center)
     assert app.state == ScreenState.START
-    click(app, start.continue_button.rect.center)
+    open_offline(continue_button)
     assert app.dialog.title == "Continue"
     view = app.dialog.widgets[0]
     assert isinstance(view, FileListView)
@@ -245,7 +266,7 @@ def main():
     assert app.state == ScreenState.START
 
     # Rename the first save through the list.
-    click(app, start.continue_button.rect.center)
+    open_offline(continue_button)
     view = app.dialog.widgets[0]
     rename = view._rename_rect(0)
     click(app, (view.rect.x + rename.centerx, view.rect.y + rename.centery))
@@ -272,7 +293,7 @@ def main():
     state = game.board.to_state()
     for index in range(12):
         store.save("bulk %02d" % index, state)
-    click(app, start.continue_button.rect.center)
+    open_offline(continue_button)
     view = app.dialog.widgets[0]
     assert len(view.saves) == 13
     assert view.scroll == 0
@@ -304,7 +325,7 @@ def main():
     app.close_dialog()
 
     # Empty board: asks to quit but offers no save dialog.
-    click(app, start.new_game_button.rect.center)
+    open_offline(new_game_button)
     assert app.state == ScreenState.GAME
     click(app, game.home_button.rect.center)
     assert app.dialog.title == "Do you want to quit?"
@@ -312,12 +333,12 @@ def main():
     assert app.state == ScreenState.START
     assert app.dialog is None
 
-    # Cancel keeps the player in the game.
-    click(app, start.new_game_button.rect.center)
+    # No keeps the player in the game.
+    open_offline(new_game_button)
     click(app, cell_pos(game.board, 5, 5))
     assert app.flow.session.is_tmp()
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Cancel").rect.center)
+    click(app, dialog_button("No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
 
@@ -330,7 +351,7 @@ def main():
     assert app.dialog is None
 
     # Save on a .tmp session asks for a name, then leaves.
-    click(app, start.new_game_button.rect.center)
+    open_offline(new_game_button)
     click(app, cell_pos(game.board, 6, 6))
     click(app, game.home_button.rect.center)
     click(app, dialog_button("Yes").rect.center)
@@ -343,7 +364,7 @@ def main():
     assert not os.path.exists(tmp_path)
 
     # A duplicate name is an error, and cancelling keeps playing.
-    click(app, start.new_game_button.rect.center)
+    open_offline(new_game_button)
     click(app, cell_pos(game.board, 4, 4))
     click(app, game.home_button.rect.center)
     click(app, dialog_button("Yes").rect.center)
@@ -414,11 +435,11 @@ def main():
     app.step()
     assert not app.flow.session.dirty()
 
-    # Esc starts the quit flow; Cancel stays in the game.
+    # Esc starts the quit flow; No stays in the game.
     press(pygame.K_ESCAPE)
     app.step()
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Cancel").rect.center)
+    click(app, dialog_button("No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
     app.flow.new_game()
@@ -432,6 +453,55 @@ def main():
     press(pygame.K_F11)
     app.step()
     assert settings.FULLSCREEN is False
+
+    app.navigate(ScreenState.START)
+    app.step()
+    click(app, single_button.rect.center)
+    assert app.state == ScreenState.SINGLE_MODE
+    hvs_ai_button, category_back = app.screens[ScreenState.SINGLE_MODE].buttons
+    click(app, hvs_ai_button.rect.center)
+    assert app.state == ScreenState.HVS_AI
+    single = app.screens[ScreenState.HVS_AI]
+    single_new, single_continue, single_back = single.buttons
+    click(app, single_continue.rect.center)
+    assert app.dialog.title == "No saved games"
+    click(app, dialog_button("OK").rect.center)
+    click(app, single_back.rect.center)
+    assert app.state == ScreenState.SINGLE_MODE
+    click(app, category_back.rect.center)
+    assert app.state == ScreenState.START
+    click(app, single_button.rect.center)
+    click(app, hvs_ai_button.rect.center)
+    click(app, single_new.rect.center)
+    click(app, cell_pos(game.board, 7, 7))
+    assert game.board.moves == [(7, 7, Board.PLAYER_X), (0, 0, Board.PLAYER_O)]
+    assert game.status_label.text == "Your turn (X)"
+    app.flow.session.save_as("solo")
+    assert store.load("solo")["mode"] == PlayMode.HVS_AI
+    assert "solo" not in {save["name"] for save in store.list_saves(PlayMode.OFFLINE)}
+    app.navigate(ScreenState.HVS_AI)
+    app.step()
+    click(app, single_continue.rect.center)
+    view = app.dialog.widgets[0]
+    assert [save["name"] for save in view.saves] == ["solo"]
+    click(app, (view.rect.centerx, view.rect.y + settings.FILE_ROW_HEIGHT // 2))
+    assert app.state == ScreenState.GAME
+    assert app.flow.session.mode == PlayMode.HVS_AI
+    assert len(game.board.moves) == 2
+
+    assert store.load("quit save")["mode"] == PlayMode.OFFLINE
+    store.save("legacy solo", {**game.board.to_state(), "mode": "single_player"})
+    store.save("legacy multi", {**game.board.to_state(), "mode": "multiplayer"})
+    assert {item["name"] for item in store.list_saves(PlayMode.HVS_AI)} == {
+        "solo", "legacy solo",
+    }
+    assert {"legacy multi", "bulk 00"} <= {
+        item["name"] for item in store.list_saves(PlayMode.OFFLINE)
+    }
+    app.flow.continue_game("legacy solo")
+    assert app.flow.session.mode == PlayMode.HVS_AI
+    app.flow.session.save()
+    assert store.load("legacy solo")["mode"] == PlayMode.HVS_AI
 
     pygame.quit()
     print("smoke_test: all checks passed")

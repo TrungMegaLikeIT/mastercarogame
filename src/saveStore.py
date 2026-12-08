@@ -5,6 +5,7 @@ import re
 import time
 
 import assets
+from states import PlayMode
 
 DATA_DIR = os.path.join(assets.ROOT, "user_data")
 SAVE_DIR = os.path.join(DATA_DIR, "saves")
@@ -40,7 +41,7 @@ class SaveStore:
     def exists(self, name):
         return os.path.isfile(self.path(name))
 
-    def list_saves(self):
+    def list_saves(self, mode=None):
         """Saved games, newest first, as {name, saved_at, path}."""
         saves = []
         try:
@@ -54,7 +55,12 @@ class SaveStore:
             try:
                 with open(path, encoding="utf-8") as handle:
                     data = json.load(handle)
+                if not isinstance(data, dict):
+                    continue
+                saved_mode = PlayMode.from_save(data)
             except (OSError, ValueError):
+                continue
+            if mode is not None and saved_mode != mode:
                 continue
             saves.append(
                 {

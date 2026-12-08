@@ -3,7 +3,7 @@ from dialog import Dialog
 from fileListView import FileListView
 from saveStore import SaveStore, sanitize
 from session import GameSession
-from states import ScreenState
+from states import PlayMode, ScreenState
 from TextBox import TextBox
 import settings
 
@@ -19,15 +19,16 @@ class GameFlow:
         self.store = store or SaveStore()
         self.session = None
         self.game = None
+        self.continue_mode = PlayMode.OFFLINE
 
     def set_game(self, game):
         self.game = game
         self.session = GameSession(game.board, self.store)
 
     # -- starting / continuing -------------------------------------------
-    def new_game(self):
+    def new_game(self, mode=PlayMode.OFFLINE):
         if self.session is not None:
-            self.session.start_new()
+            self.session.start_new(mode)
         if self.game is not None:
             self.game.new_game()
         self.navigate(ScreenState.GAME)
@@ -55,8 +56,10 @@ class GameFlow:
         if self.session is not None:
             self.session.tick()
 
-    def open_continue(self):
-        saves = self.store.list_saves()
+    def open_continue(self, mode=None):
+        if mode is not None:
+            self.continue_mode = mode
+        saves = self.store.list_saves(self.continue_mode)
         if not saves:
             self.open_dialog(Dialog("No saved games", [("OK", self.close_dialog)]))
             return

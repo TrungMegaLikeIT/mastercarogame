@@ -3,6 +3,7 @@ from screen import Screen
 from Button import Button
 from board import Board
 from label import Label
+from states import PlayMode
 
 
 class GameScreen(Screen):
@@ -49,7 +50,11 @@ class GameScreen(Screen):
         self.flow.after_move(board)
 
     def _is_opponent_turn(self):
-        return self.opponent is not None and self.board.current_player == Board.PLAYER_O
+        return (
+            self.flow.session.mode == PlayMode.HVS_AI
+            and self.opponent is not None
+            and self.board.current_player == Board.PLAYER_O
+        )
 
     def handle_event(self, event):
         if not self._is_opponent_turn():
@@ -66,6 +71,14 @@ class GameScreen(Screen):
                 self.board.place(*move)
 
     def _status_text(self):
+        session = self.flow.session
+        if session is not None and session.mode == PlayMode.HVS_AI:
+            if self.board.status == Board.STATUS_X_WINS:
+                return "You win!"
+            if self.board.status == Board.STATUS_O_WINS:
+                return "AI wins!"
+            if not self.board.is_over:
+                return "Your turn (X)" if self.board.current_player == Board.PLAYER_X else "AI turn (O)"
         if self.board.status == Board.STATUS_X_WINS:
             return "X wins!"
         if self.board.status == Board.STATUS_O_WINS:
