@@ -10,7 +10,7 @@ from gameScreen import GameScreen
 class App:
     """Owns the pygame window, the main loop and screen transitions."""
 
-    def __init__(self):
+    def __init__(self, opponent=None):
         self.screen = self.create_screen()
         self.clock = pygame.time.Clock()
         self.screens = {
@@ -18,7 +18,7 @@ class App:
             ScreenState.SETTINGS: SettingScreen(
                 self.navigate, ScreenState.START
             ),
-            ScreenState.GAME: GameScreen(self.navigate),
+            ScreenState.GAME: GameScreen(self.navigate, opponent=opponent),
         }
         self.state = ScreenState.START
         self.running = True
@@ -58,7 +58,8 @@ class App:
         current.layout(self.screen)
         for event in pygame.event.get():
             self.handle_event(event, current)
-        current.update()
+        if self.running and current is self.screens[self.state]:
+            current.update()
         current.render(self.screen)
         pygame.display.flip()
         self.clock.tick(settings.FPS)
