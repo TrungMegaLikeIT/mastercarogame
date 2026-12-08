@@ -57,6 +57,10 @@ class Board(pygame.sprite.Sprite):
         else:
             self.current_player = self.other_player(self.current_player)
 
+    @property
+    def is_full(self):
+        return all(self.EMPTY not in row for row in self.grid)
+
     def reset(self):
         """Return the board to its initial state (also clears the winner)."""
         self.grid = [[self.EMPTY] * self.cols for _ in range(self.rows)]
@@ -68,7 +72,8 @@ class Board(pygame.sprite.Sprite):
         x = pos[0] - self.rect.left
         y = pos[1] - self.rect.top
         if not (
-            0 <= x < self.image.get_width() and 0 <= y < self.image.get_height()
+            0 <= x < self.cols * self.cell_size
+            and 0 <= y < self.rows * self.cell_size
         ):
             return None
         return y // self.cell_size, x // self.cell_size
