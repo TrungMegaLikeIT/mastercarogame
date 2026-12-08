@@ -1,0 +1,232 @@
+"""Navigation, dialogs and the save/leave guard."""
+from dialog import Dialog
+from fileListView import FileListView
+from saveStore import SaveStore, sanitize
+from session import GameSession
+from states import ScreenState
+from TextBox import TextBox
+import settings
+
+
+class GameFlow:
+    """Coordinates screens, dialogs and the game session."""
+
+    def __init__(self, navigate, open_dialog, close_dialog, quit_app, store=None):
+        self.navigate = navigate
+        self.open_dialog = open_dialog
+        self.close_dialog = close_dialog
+        self.quit_app = quit_app
+        self.store = store or SaveStore()
+        self.session = None
+        self.game = None
+
+    def set_game(self, game):
+        self.game = game
+        self.session = GameSession(game.board, self.store)
+
+    # -- starting / continuing -------------------------------------------
+    def new_game(self):
+        if self.session is not None:
+            self.session.start_new()
+        if self.game is not None:
+            self.game.new_game()
+        self.navigate(ScreenState.GAME)
+
+    def after_move(self, board):
+        if self.session is not None:
+            self.session.ensure_tmp()
+
+    def save(self):
+        """Save into the linked file; a nameless session asks for a name first."""
+        if self.session is None:
+            return
+        if self.session.file_name is None:
+            self._ask_save_as(lambda: None)
+            return
+        self.session.save()
+
+    def save_as(self):
+        if self.session is None:
+            return
+        self._ask_save_as(lambda: None)
+
+    def tick(self):
+        """Called every frame; GameSession decides when an autosave is due."""
+        if self.session is not None:
+            self.session.tick()
+
+    def open_continue(self):
+        saves = self.store.list_saves()
+        if not saves:
+            self.open_dialog(Dialog("No saved games", [("OK", self.close_dialog)]))
+            return
+        view = FileListView(
+            saves, self._open_save, self._rename_save, self._delete_save
+        )
+        self.open_dialog(
+            Dialog(
+                "Continue",
+                [("Close", self.close_dialog)],
+                widgets=[view],
+                height=settings.DIALOG_LIST_HEIGHT,
+            )
+        )
+
+    def continue_game(self, name):
+        if self.session is not None:
+            self.session.load(name)
+        if self.game is not None:
+            self.game.after_move(self.game.board)
+        self.navigate(ScreenState.GAME)
+
+    def _open_save(self, name):
+        self.close_dialog()
+        self.continue_game(name)
+
+    # -- rename / delete --------------------------------------------------
+    def _rename_save(self, name):
+        self.close_dialog()
+        self._ask_name(
+            "Rename", name, lambda new_name: self._rename_then(name, new_name)
+        )
+
+    def _rename_then(self, old, new):
+        new = sanitize(new)
+        if not new:
+            self.open_continue()
+            return
+        if new != old and self.store.exists(new):
+            self.open_dialog(
+                Dialog("Name already exists", [("OK", lambda: self._rename_save(old))])
+            )
+            return
+        self.store.rename(old, new)
+        if self.session is not None and self.session.file_name == old:
+            self.session.file_name = new
+            self.session.file_path = self.store.path(new)
+        self.open_continue()
+
+    def _delete_save(self, name):
+        self.close_dialog()
+        self.open_dialog(
+            Dialog(
+                "Delete this save?",
+                [
+                    ("Yes", lambda: self._delete_then(name)),
+                    ("No", self.open_continue),
+                ],
+            )
+        )
+
+    def _delete_then(self, name):
+        self.close_dialog()
+        self.store.delete(name)
+        if self.session is not None and self.session.file_name == name:
+            self.session.file_name = None
+            self.session.file_path = None
+        self.open_continue()
+
+    # -- name input --------------------------------------------------------
+    def _ask_name(self, title, initial, on_confirm):
+        box = TextBox(
+            initial, caption="File name", max_length=settings.MAX_FILE_NAME_LENGTH
+        )
+        box.activate()
+
+        def confirm():
+            value = box.text
+            self.close_dialog()
+            on_confirm(value)
+
+        self.open_dialog(
+            Dialog(title, [("OK", confirm), ("Cancel", self.close_dialog)],
+                   widgets=[box], unicode=True)
+        )
+
+    # -- leaving the game --------------------------------------------------
+    def request_home(self):
+        self._guard_leave(lambda: self.navigate(ScreenState.START))
+
+    def leave_settings(self, source_state):
+        if source_state == ScreenState.GAME:
+            self._guard_leave(lambda: self.navigate(ScreenState.START))
+        else:
+            self.navigate(ScreenState.START)
+
+    def request_quit(self):
+        self._guard_leave(self.quit_app)
+
+    def _guard_leave(self, complete):
+        self.open_dialog(
+            Dialog(
+                "Do you want to quit?",
+                [
+                    ("Yes", lambda: self._confirmed_leave(complete)),
+                    ("No", self.close_dialog),
+                ],
+            )
+        )
+
+    def _leave_without_saving(self, complete):
+        self.close_dialog()
+        complete()
+
+    def _confirmed_leave(self, complete):
+        self.close_dialog()
+        session = self.session
+        if session is not None and (session.is_tmp() or session.dirty()):
+            self._ask_save(complete)
+        else:
+            complete()
+
+    def _ask_save(self, complete):
+        self.open_dialog(
+            Dialog(
+                "Save before leaving?",
+                [
+                    ("Save", lambda: self._save_and_leave(complete)),
+                    ("Save As", lambda: self._save_as(complete)),
+                    ("Discard", lambda: self._leave_without_saving(complete)),
+                ],
+            )
+        )
+
+    def _save_and_leave(self, complete):
+        self.close_dialog()
+        if self.session.file_name is None:
+            self._ask_save_as(complete)
+            return
+        self.session.save()
+        complete()
+
+    def _save_as(self, complete):
+        self.close_dialog()
+        self._ask_save_as(complete)
+
+    def _ask_save_as(self, complete):
+        self._ask_name(
+            "Save As",
+            self.store.unique_name("untitled"),
+            lambda name: self._save_as_then(name, complete),
+        )
+
+    def _save_as_then(self, name, complete):
+        name = sanitize(name) or self.store.unique_name("untitled")
+        if self.store.exists(name):
+            self.open_dialog(
+                Dialog(
+                    "Name already exists",
+                    [("OK", lambda: self._ask_save_as(complete))],
+                )
+            )
+            return
+        self.close_dialog()
+        self.session.save_as(name)
+        complete()
+
+    # -- settings ----------------------------------------------------------
+    def open_settings(self):
+        self.navigate(ScreenState.SETTINGS)
+
+    def return_to_game(self):
+        self.navigate(ScreenState.GAME)
