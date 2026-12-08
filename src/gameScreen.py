@@ -1,0 +1,109 @@
+import settings
+from screen import Screen
+from Button import Button
+from board import Board
+from label import Label
+from states import PlayMode
+
+
+class GameScreen(Screen):
+    def __init__(self, flow, opponent=None):
+        super().__init__()
+        self.flow = flow
+        self.opponent = opponent
+        self.board = Board(on_move=self.after_move)
+        self.status_label = Label()
+        self.save_button = Button(
+            "Save",
+            flow.save,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="green",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
+        self.save_as_button = Button(
+            "Save As",
+            flow.save_as,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="blue",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
+        self.home_button = Button("Home", flow.request_home, color="blue")
+        self.settings_button = Button("Settings", flow.open_settings, color="grey")
+        self.sprites.add(
+            self.board,
+            self.status_label,
+            self.save_button,
+            self.save_as_button,
+            self.home_button,
+            self.settings_button,
+        )
+        self.after_move(self.board)
+
+    def new_game(self):
+        self.board.reset()
+        self.after_move(self.board)
+
+    def after_move(self, board):
+        self.status_label.set_text(self._status_text())
+        self.flow.after_move(board)
+
+    def _is_opponent_turn(self):
+        return (
+            self.flow.session.mode == PlayMode.HVS_AI
+            and self.opponent is not None
+            and self.board.current_player == Board.PLAYER_O
+        )
+
+    def handle_event(self, event):
+        if not self._is_opponent_turn():
+            super().handle_event(event)
+            return
+        for button in (self.save_button, self.save_as_button, self.home_button,
+                       self.settings_button):
+            button.handle_event(event)
+
+    def play_opponent_turn(self):
+        if self._is_opponent_turn() and not self.board.is_over:
+            move = self.opponent.choose_move(self.board)
+            if move is not None:
+                self.board.place(*move)
+
+    def _status_text(self):
+        session = self.flow.session
+        if session is not None and session.mode == PlayMode.HVS_AI:
+            if self.board.status == Board.STATUS_X_WINS:
+                return "You win!"
+            if self.board.status == Board.STATUS_O_WINS:
+                return "AI wins!"
+            if not self.board.is_over:
+                return "Your turn (X)" if self.board.current_player == Board.PLAYER_X else "AI turn (O)"
+        if self.board.status == Board.STATUS_X_WINS:
+            return "X wins!"
+        if self.board.status == Board.STATUS_O_WINS:
+            return "O wins!"
+        if self.board.status == Board.STATUS_DRAW:
+            return "Draw"
+        player = "X" if self.board.current_player == Board.PLAYER_X else "O"
+        return "Turn: %s" % player
+
+    def arrange(self, surface):
+        center_x = surface.get_width() // 2
+        self.board.rect.midtop = (center_x, settings.BOARD_MARGIN)
+        self.status_label.rect.midleft = (
+            self.board.rect.right + settings.STATUS_GAP,
+            self.board.rect.centery,
+        )
+        self.save_button.rect.topleft = (
+            settings.BUTTON_MARGIN,
+            settings.BUTTON_MARGIN,
+        )
+        self.save_as_button.rect.topleft = (
+            self.save_button.rect.right + settings.SAVE_GAP,
+            settings.BUTTON_MARGIN,
+        )
+        offset = (settings.BUTTON_WIDTH + settings.BUTTON_GAP) // 2
+        y = surface.get_height() - settings.BUTTON_MARGIN - settings.BUTTON_HEIGHT // 2
+        self.home_button.rect.center = (center_x - offset, y)
+        self.settings_button.rect.center = (center_x + offset, y)
