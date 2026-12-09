@@ -1,11 +1,13 @@
 """Navigation, dialogs and the save/leave guard."""
+import config
+import settings
 from dialog import Dialog
 from fileListView import FileListView
 from saveStore import SaveStore, sanitize
 from session import GameSession
 from states import PlayMode, ScreenState
 from TextBox import TextBox
-import settings
+from udpPeer import UdpPeer, local_ip, parse_bind_port, parse_endpoint
 
 
 class GameFlow:
@@ -19,11 +21,17 @@ class GameFlow:
         self.store = store or SaveStore()
         self.session = None
         self.game = None
+        self.online = None
+        self.peer = UdpPeer()
+        self._applying_remote = False
         self.continue_mode = PlayMode.OFFLINE
 
     def set_game(self, game):
         self.game = game
         self.session = GameSession(game.board, self.store)
+
+    def set_online(self, online):
+        self.online = online
 
     # -- starting / continuing -------------------------------------------
     def new_game(self, mode=PlayMode.OFFLINE):
@@ -34,12 +42,20 @@ class GameFlow:
         self.navigate(ScreenState.GAME)
 
     def after_move(self, board):
-        if self.session is not None:
-            self.session.ensure_tmp()
+        if self.session is None:
+            return
+        self.session.ensure_tmp()
+        if (
+            self.session.mode == PlayMode.ONLINE
+            and not self._applying_remote
+            and board.moves
+        ):
+            row, col, player = board.moves[-1]
+            self.peer.send_move(row, col, player)
 
     def save(self):
         """Save into the linked file; a nameless session asks for a name first."""
-        if self.session is None:
+        if self.session is None or self.session.mode == PlayMode.ONLINE:
             return
         if self.session.file_name is None:
             self._ask_save_as(lambda: None)
@@ -47,14 +63,102 @@ class GameFlow:
         self.session.save()
 
     def save_as(self):
-        if self.session is None:
+        if self.session is None or self.session.mode == PlayMode.ONLINE:
             return
         self._ask_save_as(lambda: None)
 
     def tick(self):
-        """Called every frame; GameSession decides when an autosave is due."""
+        """Called every frame; drives autosave and non-blocking UDP P2P polling."""
         if self.session is not None:
             self.session.tick()
+        for event in self.peer.poll():
+            self._handle_peer_event(event)
+
+    # -- online P2P (UDP) ------------------------------------------------
+    def host_online(self, port_text=""):
+        try:
+            port = parse_bind_port(port_text)
+            bound_port = self.peer.host(port, name=config.username())
+        except (ValueError, OSError) as exc:
+            if self.online is not None:
+                self.online.set_error(str(exc))
+            return
+        if self.online is not None:
+            self.online.set_hosting(local_ip(), bound_port)
+
+    def join_online(self, ip_text, port_text=""):
+        try:
+            host, port = parse_endpoint(ip_text, port_text)
+            self.peer.join(host, port, name=config.username())
+        except (ValueError, OSError) as exc:
+            if self.online is not None:
+                self.online.set_error(str(exc))
+            return
+        if self.online is not None:
+            self.online.set_connecting(host, port)
+
+    def cancel_online(self):
+        self.peer.close(notify=True)
+        if self.online is not None:
+            self.online.set_idle()
+
+    def leave_online(self):
+        self.cancel_online()
+        self.navigate(ScreenState.MULTI_MODE)
+
+    def request_rematch(self):
+        if self.session is None or self.session.mode != PlayMode.ONLINE:
+            return
+        if self.peer.state != UdpPeer.STATE_CONNECTED:
+            return
+        if self.peer.request_rematch():
+            for event in self.peer.complete_rematch_if_ready():
+                self._handle_peer_event(event)
+        elif self.game is not None:
+            self.game.set_rematch_waiting(True)
+
+    def _start_online_game(self, peer_name, local_piece):
+        if self.session is not None:
+            self.session.start_new(PlayMode.ONLINE)
+        if self.game is not None:
+            self.game.start_online(local_piece, peer_name)
+        if self.online is not None:
+            self.online.set_idle()
+        self.navigate(ScreenState.GAME)
+
+    def _handle_peer_event(self, event):
+        kind = event[0]
+        if kind == "connected":
+            info = event[1]
+            self._start_online_game(info["peer_name"], info["local_piece"])
+        elif kind == "move":
+            _, row, col, player = event
+            if (
+                self.session is not None
+                and self.session.mode == PlayMode.ONLINE
+                and self.game is not None
+                and self.game.board.current_player == player
+            ):
+                self._applying_remote = True
+                try:
+                    self.game.board.place(row, col)
+                finally:
+                    self._applying_remote = False
+        elif kind == "rematch_req":
+            if self.game is not None:
+                self.game.set_peer_rematch()
+        elif kind == "rematch_start":
+            _, local_piece = event
+            self._start_online_game(self.peer.peer_name, local_piece)
+        elif kind == "error":
+            if self.online is not None:
+                self.online.set_error(event[1])
+        elif kind == "disconnected":
+            reason = event[1]
+            if self.game is not None:
+                self.game.set_peer_disconnected(reason)
+            if self.session is not None and self.session.mode == PlayMode.ONLINE:
+                self.open_dialog(Dialog(reason, [("OK", self.close_dialog)]))
 
     def open_continue(self, mode=None):
         if mode is not None:
@@ -170,9 +274,13 @@ class GameFlow:
             )
         )
 
+    def _finish_leave(self, complete):
+        self.peer.close(notify=True)
+        complete()
+
     def _leave_without_saving(self, complete):
         self.close_dialog()
-        complete()
+        self._finish_leave(complete)
 
     def _confirmed_leave(self, complete):
         self.close_dialog()
@@ -180,7 +288,7 @@ class GameFlow:
         if session is not None and (session.is_tmp() or session.dirty()):
             self._ask_save(complete)
         else:
-            complete()
+            self._finish_leave(complete)
 
     def _ask_save(self, complete):
         self.open_dialog(

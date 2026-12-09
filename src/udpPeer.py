@@ -1,0 +1,377 @@
+"""UDP peer-to-peer transport and lightweight reliability for online Caro."""
+import json
+import socket
+import time
+
+import settings
+
+
+def local_ip():
+    """Best-effort LAN IPv4 address for sharing with a peer."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def parse_bind_port(port_text="", default_port=settings.UDP_DEFAULT_PORT):
+    """Parse an optional host UDP port ('0' allows an ephemeral port)."""
+    raw = (port_text or "").strip()
+    if not raw:
+        return default_port
+    try:
+        port = int(raw)
+    except ValueError as exc:
+        raise ValueError("Port must be a number") from exc
+    if not (0 <= port <= 65535):
+        raise ValueError("Port must be 0-65535")
+    return port
+
+
+def parse_endpoint(ip_text, port_text="", default_port=settings.UDP_DEFAULT_PORT):
+    """Parse 'ip' or 'ip:port' plus optional port box into (ipv4, port)."""
+    raw_ip = (ip_text or "").strip()
+    raw_port = (port_text or "").strip()
+    if not raw_ip:
+        raise ValueError("Enter host IP")
+    host = raw_ip
+    if ":" in raw_ip:
+        if raw_ip.count(":") != 1:
+            raise ValueError("Invalid IP format")
+        host, inline_port = raw_ip.split(":", 1)
+        host = host.strip()
+        if not raw_port:
+            raw_port = inline_port.strip()
+    if not host:
+        raise ValueError("Enter host IP")
+    if not raw_port:
+        port = default_port
+    else:
+        try:
+            port = int(raw_port)
+        except ValueError as exc:
+            raise ValueError("Port must be a number") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError("Port must be 1-65535")
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
+    except socket.gaierror as exc:
+        raise ValueError("Invalid IP or host") from exc
+    if not infos:
+        raise ValueError("Invalid IP or host")
+    return infos[0][4][0], port
+
+
+class UdpPeer:
+    """Non-blocking UDP P2P session with handshake, seq/ACK moves and keepalive."""
+
+    STATE_IDLE = "idle"
+    STATE_HOSTING = "hosting"
+    STATE_CONNECTING = "connecting"
+    STATE_CONNECTED = "connected"
+
+    HOST_PIECE = 1
+    GUEST_PIECE = 2
+
+    def __init__(self):
+        self.sock = None
+        self.state = self.STATE_IDLE
+        self.role = None
+        self.local_name = ""
+        self.peer_name = ""
+        self.local_piece = self.HOST_PIECE
+        self.peer_addr = None
+        self.bind_port = None
+        self.out_seq = 0
+        self.in_seq = 0
+        self.round_id = 0
+        self.rematch_local = False
+        self.rematch_remote = False
+        self.pending = {}
+        self.connect_started_at = 0.0
+        self.last_hello_at = 0.0
+        self.last_ping_sent_at = 0.0
+        self.last_recv_at = 0.0
+
+    # -- lifecycle -------------------------------------------------------
+
+    def host(self, port=settings.UDP_DEFAULT_PORT, name=""):
+        self.close(notify=False)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind(("0.0.0.0", port))
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+        self.state = self.STATE_HOSTING
+        self.role = "host"
+        self.local_name = (name or "").strip() or "Host"
+        self.peer_name = ""
+        self.local_piece = self.HOST_PIECE
+        self.bind_port = sock.getsockname()[1]
+        return self.bind_port
+
+    def join(self, host, port, name="", now=None):
+        self.close(notify=False)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind(("0.0.0.0", 0))
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        now = time.monotonic() if now is None else now
+        self.sock = sock
+        self.state = self.STATE_CONNECTING
+        self.role = "guest"
+        self.local_name = (name or "").strip() or "Guest"
+        self.peer_name = ""
+        self.local_piece = self.GUEST_PIECE
+        self.peer_addr = (host, port)
+        self.bind_port = sock.getsockname()[1]
+        self.connect_started_at = now
+        self.last_hello_at = now
+        self._send({"type": "HELLO", "name": self.local_name, "proto": 1}, self.peer_addr)
+
+    def close(self, notify=True):
+        if notify and self.sock is not None and self.state == self.STATE_CONNECTED:
+            for _ in range(2):
+                self._send({"type": "BYE"}, self.peer_addr)
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+        self._reset()
+
+    def _reset(self):
+        self.sock = None
+        self.state = self.STATE_IDLE
+        self.role = None
+        self.peer_name = ""
+        self.peer_addr = None
+        self.bind_port = None
+        self.out_seq = 0
+        self.in_seq = 0
+        self.round_id = 0
+        self.rematch_local = False
+        self.rematch_remote = False
+        self.pending.clear()
+
+    # -- outbound --------------------------------------------------------
+
+    def send_move(self, row, col, player, now=None):
+        if self.state != self.STATE_CONNECTED:
+            return
+        self._send_reliable(
+            {"type": "MOVE", "row": row, "col": col, "player": player},
+            now=now,
+        )
+
+    def request_rematch(self, now=None):
+        """Request or accept a rematch; returns True if rematch starts immediately."""
+        if self.state != self.STATE_CONNECTED:
+            return False
+        if not self.rematch_local:
+            self.rematch_local = True
+            self._send_reliable(
+                {"type": "REMATCH_REQ", "round": self.round_id},
+                now=now,
+            )
+        return self.rematch_local and self.rematch_remote
+
+    def _send_reliable(self, payload, now=None):
+        now = time.monotonic() if now is None else now
+        self.out_seq += 1
+        packet = {**payload, "seq": self.out_seq}
+        self.pending[self.out_seq] = {"packet": packet, "sent_at": now}
+        self._send(packet, self.peer_addr)
+
+    def _send(self, payload, addr):
+        if self.sock is None or addr is None:
+            return
+        try:
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            self.sock.sendto(data, addr)
+        except OSError:
+            pass
+
+    # -- inbound & timers ------------------------------------------------
+
+    def poll(self, now=None):
+        """Process incoming datagrams and timers; return event tuples."""
+        if self.sock is None or self.state == self.STATE_IDLE:
+            return []
+        now = time.monotonic() if now is None else now
+        events = []
+        while self.sock is not None and self.state != self.STATE_IDLE:
+            try:
+                raw, addr = self.sock.recvfrom(settings.UDP_BUFFER_SIZE)
+            except (BlockingIOError, InterruptedError):
+                break
+            except ConnectionResetError:
+                # Windows raises WSAECONNRESET (10054) on ICMP port unreachable.
+                continue
+            except OSError:
+                break
+            packet = self._decode(raw)
+            if packet is not None:
+                self._handle_packet(packet, addr, now, events)
+
+        self._step_timers(now, events)
+        return events
+
+    @staticmethod
+    def _decode(raw):
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _handle_packet(self, packet, addr, now, events):
+        kind = packet.get("type")
+        if kind == "HELLO":
+            self._on_hello(packet, addr, now, events)
+        elif kind == "WELCOME":
+            self._on_welcome(packet, addr, now, events)
+        elif kind == "BUSY":
+            if self.state == self.STATE_CONNECTING and addr == self.peer_addr:
+                reason = packet.get("reason") or "Room is full"
+                self.close(notify=False)
+                events.append(("error", reason))
+        elif self.state == self.STATE_CONNECTED and addr == self.peer_addr:
+            self._on_peer_packet(packet, now, events)
+
+    def _on_hello(self, packet, addr, now, events):
+        if self.state == self.STATE_HOSTING:
+            self.peer_addr = addr
+            self.peer_name = str(packet.get("name") or "Guest")
+            self.local_piece = self.HOST_PIECE
+            self.state = self.STATE_CONNECTED
+            self.last_recv_at = now
+            self.last_ping_sent_at = now
+            self._send_welcome(addr)
+            events.append((
+                "connected",
+                {"peer_name": self.peer_name, "local_piece": self.local_piece},
+            ))
+        elif self.state == self.STATE_CONNECTED:
+            if addr == self.peer_addr and self.out_seq == 0 and self.in_seq == 0:
+                self._send_welcome(addr)
+            elif addr != self.peer_addr:
+                self._send({"type": "BUSY", "reason": "Room is full"}, addr)
+
+    def _send_welcome(self, addr):
+        self._send(
+            {
+                "type": "WELCOME",
+                "name": self.local_name,
+                "host_piece": self.HOST_PIECE,
+                "guest_piece": self.GUEST_PIECE,
+            },
+            addr,
+        )
+
+    def _on_welcome(self, packet, addr, now, events):
+        if self.state != self.STATE_CONNECTING or addr != self.peer_addr:
+            return
+        self.peer_name = str(packet.get("name") or "Host")
+        self.local_piece = int(packet.get("guest_piece", self.GUEST_PIECE))
+        self.state = self.STATE_CONNECTED
+        self.last_recv_at = now
+        self.last_ping_sent_at = now
+        events.append((
+            "connected",
+            {"peer_name": self.peer_name, "local_piece": self.local_piece},
+        ))
+
+    def _on_peer_packet(self, packet, now, events):
+        self.last_recv_at = now
+        kind = packet.get("type")
+        if kind == "ACK":
+            self.pending.pop(packet.get("seq"), None)
+            return
+        if kind == "PING":
+            self._send({"type": "PONG", "ts": packet.get("ts")}, self.peer_addr)
+            return
+        if kind == "PONG":
+            return
+        if kind == "BYE":
+            self.close(notify=False)
+            events.append(("disconnected", "Opponent left the game"))
+            return
+        if kind in ("MOVE", "REMATCH_REQ"):
+            seq = packet.get("seq")
+            if not isinstance(seq, int):
+                return
+            self._send({"type": "ACK", "seq": seq}, self.peer_addr)
+            if seq <= self.in_seq:
+                return
+            self.in_seq = seq
+            if kind == "MOVE":
+                row = packet.get("row")
+                col = packet.get("col")
+                player = packet.get("player")
+                if all(isinstance(val, int) for val in (row, col, player)):
+                    events.append(("move", row, col, player))
+            elif kind == "REMATCH_REQ":
+                if packet.get("round") == self.round_id:
+                    self.rematch_remote = True
+                    events.append(("rematch_req",))
+                    self._maybe_start_rematch(events)
+
+    def complete_rematch_if_ready(self):
+        """Advance round state when both local and remote requested rematch."""
+        events = []
+        self._maybe_start_rematch(events)
+        return events
+
+    def _maybe_start_rematch(self, events):
+        if not (self.rematch_local and self.rematch_remote):
+            return
+        self.round_id += 1
+        self.rematch_local = False
+        self.rematch_remote = False
+        self.local_piece = (
+            self.GUEST_PIECE if self.local_piece == self.HOST_PIECE else self.HOST_PIECE
+        )
+        events.append(("rematch_start", self.local_piece))
+
+    def _step_timers(self, now, events):
+        if self.state == self.STATE_CONNECTING:
+            timeout_s = settings.UDP_CONNECT_TIMEOUT_MS / 1000.0
+            hello_s = settings.UDP_HELLO_INTERVAL_MS / 1000.0
+            if now - self.connect_started_at >= timeout_s:
+                self.close(notify=False)
+                events.append(("error", "Connection timed out"))
+            elif now - self.last_hello_at >= hello_s:
+                self.last_hello_at = now
+                self._send(
+                    {"type": "HELLO", "name": self.local_name, "proto": 1},
+                    self.peer_addr,
+                )
+        elif self.state == self.STATE_CONNECTED:
+            peer_timeout_s = settings.UDP_PEER_TIMEOUT_MS / 1000.0
+            if now - self.last_recv_at >= peer_timeout_s:
+                self.close(notify=False)
+                events.append(("disconnected", "Connection lost"))
+                return
+            resend_s = settings.UDP_RESEND_INTERVAL_MS / 1000.0
+            for entry in self.pending.values():
+                if now - entry["sent_at"] >= resend_s:
+                    entry["sent_at"] = now
+                    self._send(entry["packet"], self.peer_addr)
+            ping_s = settings.UDP_PING_INTERVAL_MS / 1000.0
+            if now - self.last_ping_sent_at >= ping_s:
+                self.last_ping_sent_at = now
+                self._send({"type": "PING", "ts": now}, self.peer_addr)

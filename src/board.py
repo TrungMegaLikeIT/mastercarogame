@@ -39,6 +39,7 @@ class Board(pygame.sprite.Sprite):
             "win": self._load_image("board", "cell_win.png"),
         }
         self._hover = None
+        self.interactive = True
         self.image = self._base_image.copy()
         self.rect = self.image.get_rect()
 
@@ -182,7 +183,7 @@ class Board(pygame.sprite.Sprite):
 
     def update(self):
         hover = None
-        if not self.is_over:
+        if self.interactive and not self.is_over:
             cell = self.cell_at(pygame.mouse.get_pos())
             if cell is not None and self.grid[cell[0]][cell[1]] == self.EMPTY:
                 hover = cell

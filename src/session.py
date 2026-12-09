@@ -46,12 +46,16 @@ class GameSession:
         return bool(self.file_path) and self.file_path.endswith(".tmp")
 
     def dirty(self):
+        if self.mode == PlayMode.ONLINE:
+            return False
         if self.saved_state is None:
             return self.has_content()
         return self._state() != self.saved_state
 
     def ensure_tmp(self):
         """A new game gets its .tmp file as soon as the first stone is placed."""
+        if self.mode == PlayMode.ONLINE:
+            return
         if self.file_path is None and self.has_content():
             state = self._state()
             self.file_path = self.store.create_tmp(state)
@@ -85,7 +89,7 @@ class GameSession:
 
     def tick(self, now=None):
         """Autosave into the linked file once the interval has passed."""
-        if self.file_path is None or not self.has_content():
+        if self.mode == PlayMode.ONLINE or self.file_path is None or not self.has_content():
             return False
         now = time.time() if now is None else now
         if now - self.last_autosave < settings.AUTOSAVE_MS / 1000.0:

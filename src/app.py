@@ -4,6 +4,7 @@ import settings
 from states import PlayMode, ScreenState
 from startScreen import StartScreen
 from settingScreen import SettingScreen
+from onlineScreen import OnlineScreen
 from gameScreen import GameScreen
 from flow import GameFlow
 
@@ -13,6 +14,7 @@ MENU_PARENT = {
     ScreenState.MULTI_MODE: ScreenState.START,
     ScreenState.HVS_AI: ScreenState.SINGLE_MODE,
     ScreenState.OFFLINE: ScreenState.MULTI_MODE,
+    ScreenState.ONLINE: ScreenState.MULTI_MODE,
 }
 
 
@@ -36,9 +38,9 @@ class App:
                 ("HvsAI", lambda: self.navigate(ScreenState.HVS_AI), "green"),
                 ("Back", self.back_from_menu, "grey"),
             ]),
-            ScreenState.MULTI_MODE: StartScreen("Multi Mode", "Online coming soon", [
+            ScreenState.MULTI_MODE: StartScreen("Multi Mode", "Play offline or P2P online", [
                 ("Offline", lambda: self.navigate(ScreenState.OFFLINE), "blue"),
-                ("Online", None, "grey"),
+                ("Online", lambda: self.navigate(ScreenState.ONLINE), "green"),
                 ("Back", self.back_from_menu, "grey"),
             ]),
             ScreenState.HVS_AI: self.mode_menu(
@@ -47,6 +49,7 @@ class App:
             ScreenState.OFFLINE: self.mode_menu(
                 PlayMode.OFFLINE, "Offline", "Two players on this device", "blue"
             ),
+            ScreenState.ONLINE: OnlineScreen(self.flow),
             ScreenState.SETTINGS: SettingScreen(self.flow),
             ScreenState.GAME: GameScreen(self.flow, opponent=opponent),
         }
@@ -54,6 +57,7 @@ class App:
         self.dialog = None
         self.running = True
         self.flow.set_game(self.screens[ScreenState.GAME])
+        self.flow.set_online(self.screens[ScreenState.ONLINE])
 
     def mode_menu(self, mode, title, description, color):
         return StartScreen(title, description, [
@@ -63,6 +67,8 @@ class App:
         ])
 
     def back_from_menu(self):
+        if self.state == ScreenState.ONLINE:
+            self.flow.cancel_online()
         self.navigate(MENU_PARENT.get(self.state, ScreenState.START))
 
     def create_screen(self):
@@ -79,6 +85,8 @@ class App:
     def navigate(self, target):
         if target == ScreenState.SETTINGS:
             self.screens[ScreenState.SETTINGS].configure(self.state)
+        elif target == ScreenState.ONLINE:
+            self.screens[ScreenState.ONLINE].configure()
         self.state = target
 
     def in_game(self):
@@ -107,6 +115,7 @@ class App:
             elif self.in_game():
                 self.flow.request_quit()
             else:
+                self.flow.cancel_online()
                 self.quit_app()
         elif event.type == pygame.KEYDOWN:
             self.handle_key(event)
@@ -147,9 +156,9 @@ class App:
         self.screens[self.state].layout(self.screen)
         for event in pygame.event.get():
             self.handle_event(event)
+        self.flow.tick()
         current = self.screens[self.state]
         current.layout(self.screen)
-        self.flow.tick()
         if self.dialog is not None:
             self.dialog.layout(self.screen)
         current.update()

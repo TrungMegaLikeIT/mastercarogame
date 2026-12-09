@@ -9,6 +9,7 @@ class ScreenState(Enum):
     MULTI_MODE = auto()
     HVS_AI = auto()
     OFFLINE = auto()
+    ONLINE = auto()
     SETTINGS = auto()
     GAME = auto()
 
@@ -16,6 +17,7 @@ class ScreenState(Enum):
 class PlayMode(StrEnum):
     HVS_AI = "hvs_ai"
     OFFLINE = "offline"
+    ONLINE = "online"
 
     @classmethod
     def from_save(cls, data):
@@ -24,4 +26,6 @@ class PlayMode(StrEnum):
             return cls.HVS_AI
         if mode in (None, "multiplayer", cls.OFFLINE):
             return cls.OFFLINE
+        if mode == cls.ONLINE:
+            return cls.ONLINE
         raise ValueError(f"Unknown saved game mode: {mode!r}")

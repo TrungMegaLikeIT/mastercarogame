@@ -18,6 +18,7 @@ from board import Board
 from fileListView import FileListView
 from saveStore import SaveStore
 from states import PlayMode, ScreenState
+from udpPeer import UdpPeer, parse_bind_port, parse_endpoint
 
 
 def click(app, pos):
@@ -73,9 +74,7 @@ def main():
         if app.state == ScreenState.START:
             click(app, multi_button.rect.center)
             assert app.state == ScreenState.MULTI_MODE
-            assert not online_button.enabled
-            click(app, online_button.rect.center)
-            assert app.state == ScreenState.MULTI_MODE
+            assert online_button.enabled
             click(app, offline_button.rect.center)
         assert app.state == ScreenState.OFFLINE
         click(app, button.rect.center)
@@ -502,6 +501,117 @@ def main():
     assert app.flow.session.mode == PlayMode.HVS_AI
     app.flow.session.save()
     assert store.load("legacy solo")["mode"] == PlayMode.HVS_AI
+
+    # --- Online P2P (UDP) ---------------------------------------------
+    assert parse_bind_port("") == settings.UDP_DEFAULT_PORT
+    assert parse_bind_port("0") == 0
+    assert parse_endpoint("127.0.0.1") == ("127.0.0.1", settings.UDP_DEFAULT_PORT)
+    assert parse_endpoint("127.0.0.1:6123") == ("127.0.0.1", 6123)
+    assert parse_endpoint("127.0.0.1", "6200") == ("127.0.0.1", 6200)
+
+    # Navigate Multi Mode -> Online -> Back.
+    app.navigate(ScreenState.MULTI_MODE)
+    app.step()
+    click(app, online_button.rect.center)
+    assert app.state == ScreenState.ONLINE
+    online_screen = app.screens[ScreenState.ONLINE]
+    click(app, online_screen.back_button.rect.center)
+    assert app.state == ScreenState.MULTI_MODE
+
+    # Full two-peer UDP match on localhost (host + guest).
+    host_app = App(store=SaveStore(os.path.join(directory, "host_saves")))
+    guest_app = App(store=SaveStore(os.path.join(directory, "guest_saves")))
+    host_app.navigate(ScreenState.ONLINE)
+    guest_app.navigate(ScreenState.ONLINE)
+    host_app.step()
+    guest_app.step()
+
+    host_online = host_app.screens[ScreenState.ONLINE]
+    guest_online = guest_app.screens[ScreenState.ONLINE]
+    host_online.port_box.set_text("0")
+    click(host_app, host_online.host_button.rect.center)
+    assert host_online.mode == "hosting"
+    host_port = host_app.flow.peer.bind_port
+    assert host_port > 0
+
+    guest_online.ip_box.set_text("127.0.0.1")
+    guest_online.port_box.set_text(str(host_port))
+    click(guest_app, guest_online.join_button.rect.center)
+    assert guest_online.mode == "connecting"
+
+    # Third peer trying to join gets BUSY error.
+    extra = UdpPeer()
+    extra.join("127.0.0.1", host_port, name="Extra")
+    for _ in range(5):
+        host_app.step()
+        guest_app.step()
+        extra_events = extra.poll()
+        if host_app.state == ScreenState.GAME and guest_app.state == ScreenState.GAME:
+            break
+    assert host_app.state == ScreenState.GAME
+    assert guest_app.state == ScreenState.GAME
+    assert host_app.flow.session.mode == PlayMode.ONLINE
+    assert guest_app.flow.session.mode == PlayMode.ONLINE
+    extra_events = extra.poll()
+    assert any(ev[0] == "error" for ev in extra_events) or extra.state == UdpPeer.STATE_IDLE
+    extra.close(notify=False)
+
+    host_game = host_app.screens[ScreenState.GAME]
+    guest_game = guest_app.screens[ScreenState.GAME]
+    assert host_game.local_player == Board.PLAYER_X
+    assert guest_game.local_player == Board.PLAYER_O
+    assert host_game.save_button not in host_game.sprites
+    assert host_game.status_label.text == "Your turn (X)"
+    assert guest_game.status_label.text == "Peer turn (X)"
+
+    # Guest cannot move on X's turn.
+    click(guest_app, cell_pos(guest_game.board, 0, 0))
+    assert guest_game.board.moves == []
+
+    # Play 5 in a row for host (X) to win.
+    for col in range(settings.WIN_LENGTH):
+        click(host_app, cell_pos(host_game.board, 0, col))
+        for _ in range(3):
+            guest_app.step()
+            host_app.step()
+        if col < settings.WIN_LENGTH - 1:
+            click(guest_app, cell_pos(guest_game.board, 1, col))
+            for _ in range(3):
+                host_app.step()
+                guest_app.step()
+
+    assert host_game.board.status == Board.STATUS_X_WINS
+    assert guest_game.board.status == Board.STATUS_X_WINS
+    assert host_game.status_label.text == "You win!"
+    assert guest_game.status_label.text == "You lose!"
+    assert host_game.rematch_button in host_game.sprites
+    assert guest_game.rematch_button in guest_game.sprites
+
+    # Rematch swaps pieces and resets board.
+    click(host_app, host_game.rematch_button.rect.center)
+    guest_app.step()
+    click(guest_app, guest_game.rematch_button.rect.center)
+    for _ in range(3):
+        host_app.step()
+        guest_app.step()
+    assert host_game.board.moves == []
+    assert guest_game.board.moves == []
+    assert host_game.local_player == Board.PLAYER_O
+    assert guest_game.local_player == Board.PLAYER_X
+    assert guest_game.status_label.text == "Your turn (X)"
+
+    # Guest leaves -> host is notified of disconnection.
+    click(guest_app, guest_game.home_button.rect.center)
+    assert guest_app.dialog.title == "Do you want to quit?"
+    yes_btn = next(b for b in guest_app.dialog.buttons if b.text == "Yes")
+    click(guest_app, yes_btn.rect.center)
+    assert guest_app.state == ScreenState.START
+    for _ in range(3):
+        host_app.step()
+    assert not host_game.peer_connected
+    assert host_app.dialog is not None
+    assert host_app.dialog.title == "Opponent left the game"
+    host_app.flow.peer.close(notify=False)
 
     pygame.quit()
     print("smoke_test: all checks passed")

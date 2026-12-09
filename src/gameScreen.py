@@ -11,8 +11,12 @@ class GameScreen(Screen):
         super().__init__()
         self.flow = flow
         self.opponent = opponent
+        self.local_player = Board.PLAYER_X
+        self.peer_name = ""
+        self.peer_connected = True
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
+        self.peer_label = Label("", font_size=settings.SMALL_FONT_SIZE, unicode=True)
         self.save_button = Button(
             "Save",
             flow.save,
@@ -29,11 +33,20 @@ class GameScreen(Screen):
             color="blue",
             font_size=settings.SMALL_FONT_SIZE,
         )
+        self.rematch_button = Button(
+            "Rematch",
+            flow.request_rematch,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="green",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
         self.home_button = Button("Home", flow.request_home, color="blue")
         self.settings_button = Button("Settings", flow.open_settings, color="grey")
         self.sprites.add(
             self.board,
             self.status_label,
+            self.peer_label,
             self.save_button,
             self.save_as_button,
             self.home_button,
@@ -41,37 +54,118 @@ class GameScreen(Screen):
         )
         self.after_move(self.board)
 
+    def _is_online(self):
+        return (
+            self.flow.session is not None
+            and self.flow.session.mode == PlayMode.ONLINE
+        )
+
     def new_game(self):
         self.board.reset()
         self.after_move(self.board)
 
+    def start_online(self, local_player, peer_name):
+        self.local_player = local_player
+        self.peer_name = peer_name or "Opponent"
+        self.peer_connected = True
+        self.rematch_button.set_text("Rematch")
+        self.rematch_button.set_enabled(True)
+        self.peer_label.set_text(f"vs {self.peer_name} (UDP)")
+        self.new_game()
+
+    def set_rematch_waiting(self, waiting):
+        if waiting:
+            self.rematch_button.set_text("Waiting...")
+            self.rematch_button.set_enabled(False)
+        else:
+            self.rematch_button.set_text("Rematch")
+            self.rematch_button.set_enabled(True)
+
+    def set_peer_rematch(self):
+        self.peer_label.set_text(f"{self.peer_name} wants rematch!")
+
+    def set_peer_disconnected(self, reason=""):
+        self.peer_connected = False
+        if reason:
+            self.peer_label.set_text(reason)
+        self.status_label.set_text(self._status_text())
+        self._sync_mode_widgets()
+
     def after_move(self, board):
+        self._sync_mode_widgets()
         self.status_label.set_text(self._status_text())
         self.flow.after_move(board)
 
+    def _sync_mode_widgets(self):
+        if self._is_online():
+            self.sprites.remove(self.save_button, self.save_as_button)
+            if self.board.is_over and self.peer_connected:
+                self.sprites.add(self.rematch_button)
+            else:
+                self.sprites.remove(self.rematch_button)
+        else:
+            self.sprites.add(self.save_button, self.save_as_button)
+            self.sprites.remove(self.rematch_button)
+            self.peer_label.set_text("")
+
     def _is_opponent_turn(self):
-        return (
-            self.flow.session.mode == PlayMode.HVS_AI
-            and self.opponent is not None
-            and self.board.current_player == Board.PLAYER_O
-        )
+        if self.flow.session is None:
+            return False
+        if self.flow.session.mode == PlayMode.HVS_AI:
+            return (
+                self.opponent is not None
+                and self.board.current_player == Board.PLAYER_O
+            )
+        if self.flow.session.mode == PlayMode.ONLINE:
+            return (
+                not self.peer_connected
+                or self.board.current_player != self.local_player
+            )
+        return False
 
     def handle_event(self, event):
         if not self._is_opponent_turn():
             super().handle_event(event)
             return
-        for button in (self.save_button, self.save_as_button, self.home_button,
-                       self.settings_button):
+        buttons = [self.home_button, self.settings_button]
+        if self._is_online():
+            if self.rematch_button in self.sprites:
+                buttons.append(self.rematch_button)
+        else:
+            buttons.extend((self.save_button, self.save_as_button))
+        for button in buttons:
             button.handle_event(event)
 
+    def update(self):
+        self.board.interactive = not self._is_opponent_turn()
+        super().update()
+
     def play_opponent_turn(self):
-        if self._is_opponent_turn() and not self.board.is_over:
+        if (
+            self.flow.session is not None
+            and self.flow.session.mode == PlayMode.HVS_AI
+            and self._is_opponent_turn()
+            and not self.board.is_over
+        ):
             move = self.opponent.choose_move(self.board)
             if move is not None:
                 self.board.place(*move)
 
     def _status_text(self):
         session = self.flow.session
+        if session is not None and session.mode == PlayMode.ONLINE:
+            if not self.peer_connected and not self.board.is_over:
+                return "Disconnected"
+            if self.board.status == Board.STATUS_X_WINS:
+                return "You win!" if self.local_player == Board.PLAYER_X else "You lose!"
+            if self.board.status == Board.STATUS_O_WINS:
+                return "You win!" if self.local_player == Board.PLAYER_O else "You lose!"
+            if self.board.status == Board.STATUS_DRAW:
+                return "Draw"
+            piece = "X" if self.board.current_player == Board.PLAYER_X else "O"
+            if self.board.current_player == self.local_player:
+                return f"Your turn ({piece})"
+            return f"Peer turn ({piece})"
         if session is not None and session.mode == PlayMode.HVS_AI:
             if self.board.status == Board.STATUS_X_WINS:
                 return "You win!"
@@ -94,6 +188,14 @@ class GameScreen(Screen):
         self.status_label.rect.midleft = (
             self.board.rect.right + settings.STATUS_GAP,
             self.board.rect.centery,
+        )
+        self.peer_label.rect.midleft = (
+            self.status_label.rect.left,
+            self.status_label.rect.bottom + 20,
+        )
+        self.rematch_button.rect.topleft = (
+            self.status_label.rect.left,
+            self.peer_label.rect.bottom + 20,
         )
         self.save_button.rect.topleft = (
             settings.BUTTON_MARGIN,
