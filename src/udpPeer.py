@@ -1,5 +1,6 @@
 """UDP peer-to-peer transport and lightweight reliability for online Caro."""
 import json
+from ipaddress import IPv4Address
 import secrets
 import socket
 import time
@@ -7,19 +8,17 @@ import time
 import settings
 
 
-def local_ip():
-    """Best-effort LAN IPv4 address for sharing with a peer."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def local_ipv4_addresses():
+    """Return local IPv4 addresses that can be shared with another device."""
     try:
-        sock.connect(("8.8.8.8", 80))
-        return sock.getsockname()[0]
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
     except OSError:
-        try:
-            return socket.gethostbyname(socket.gethostname())
-        except OSError:
-            return "127.0.0.1"
-    finally:
-        sock.close()
+        return ()
+    addresses = {IPv4Address(info[4][0]) for info in infos}
+    return tuple(
+        str(address) for address in sorted(addresses)
+        if not address.is_loopback and not address.is_unspecified
+    )
 
 
 def parse_bind_port(port_text="", default_port=settings.UDP_DEFAULT_PORT):
@@ -432,7 +431,7 @@ class UdpPeer:
                 self.close(notify=False)
                 events.append((
                     "error",
-                    f"No response from {host}:{port} (UDP). Check the host address and port.",
+                    f"No UDP response from {host}:{port}.",
                 ))
             elif now - self.last_hello_at >= hello_s:
                 self.last_hello_at = now

@@ -3,7 +3,6 @@ from Button import Button
 from label import Label
 from screen import Screen
 from TextBox import TextBox
-from udpPeer import local_ip
 
 
 class OnlineScreen(Screen):
@@ -15,6 +14,7 @@ class OnlineScreen(Screen):
         self.mode = "idle"
         self.title = Label("Online P2P", font_size=settings.MENU_TITLE_SIZE)
         self.info_label = Label("", font_size=settings.SMALL_FONT_SIZE, unicode=True)
+        self.detail_labels = []
         self.ip_box = TextBox(
             "",
             caption="Host IP (or IP:Port)",
@@ -55,20 +55,22 @@ class OnlineScreen(Screen):
         self.join_button.set_enabled(True)
         self.ip_box.set_editable(True)
         self.port_box.set_editable(True)
-        text = message or f"Your IP: {local_ip()}  |  UDP"
-        self.info_label.set_text(text, anchor="center")
+        details = []
+        if message.startswith("No UDP response"):
+            details.append("Check the host address, shared network, and host UDP firewall.")
+        self._set_info(message or "Use an address on your shared Wi-Fi, LAN, or VPN.", details)
 
-    def set_hosting(self, ip, port):
+    def set_hosting(self, addresses, port):
         self.mode = "hosting"
         self.host_button.set_text("Cancel Host")
         self.host_button.set_enabled(True)
         self.join_button.set_enabled(False)
         self.ip_box.set_editable(False)
         self.port_box.set_editable(False)
-        self.info_label.set_text(
-            f"Hosting at {ip}:{port} - Waiting for opponent...",
-            anchor="center",
-        )
+        endpoints = [f"{address}:{port}" for address in addresses]
+        if not endpoints:
+            endpoints = [f"Find your network's IPv4 address and share it with port {port}."]
+        self._set_info("Waiting for a player on your shared network...", endpoints)
 
     def set_connecting(self, host, port):
         self.mode = "connecting"
@@ -77,10 +79,17 @@ class OnlineScreen(Screen):
         self.host_button.set_enabled(False)
         self.ip_box.set_editable(False)
         self.port_box.set_editable(False)
-        self.info_label.set_text(
-            f"Connecting to {host}:{port}...",
-            anchor="center",
-        )
+        self._set_info(f"Connecting to {host}:{port}...")
+
+    def _set_info(self, message, details=()):
+        self.info_label.set_text(message, anchor="center")
+        self.sprites.remove(*self.detail_labels)
+        self.detail_labels = [
+            Label(line, font_size=settings.SMALL_FONT_SIZE, unicode=True)
+            for line in details
+        ]
+        self.sprites.add(*self.detail_labels)
+        self._laid_out_size = None
 
     def set_error(self, message):
         self.set_idle(message)
@@ -105,7 +114,8 @@ class OnlineScreen(Screen):
         center_y = surface.get_height() // 2
         gap = settings.BUTTON_GAP
         title_h = self.title.rect.height
-        info_h = self.info_label.rect.height
+        info_labels = [self.info_label, *self.detail_labels]
+        info_h = sum(label.rect.height for label in info_labels)
         total = (
             title_h
             + settings.SAVE_GAP
@@ -120,8 +130,10 @@ class OnlineScreen(Screen):
         y = center_y - total // 2
         self.title.rect.midtop = (center_x, y)
         y += title_h + settings.SAVE_GAP
-        self.info_label.rect.midtop = (center_x, y)
-        y += info_h + gap
+        for label in info_labels:
+            label.rect.midtop = (center_x, y)
+            y += label.rect.height
+        y += gap
 
         row_width = settings.ONLINE_IP_WIDTH + gap + settings.ONLINE_PORT_WIDTH
         row_left = center_x - row_width // 2

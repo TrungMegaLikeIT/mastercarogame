@@ -7,7 +7,7 @@ from saveStore import SaveStore, sanitize
 from session import GameSession
 from states import PlayMode, ScreenState
 from TextBox import TextBox
-from udpPeer import UdpPeer, local_ip, parse_bind_port, parse_endpoint
+from udpPeer import UdpPeer, local_ipv4_addresses, parse_bind_port, parse_endpoint
 
 
 class GameFlow:
@@ -84,7 +84,7 @@ class GameFlow:
                 self.online.set_error(str(exc))
             return
         if self.online is not None:
-            self.online.set_hosting(local_ip(), bound_port)
+            self.online.set_hosting(local_ipv4_addresses(), bound_port)
 
     def join_online(self, ip_text, port_text=""):
         try:
