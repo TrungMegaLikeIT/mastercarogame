@@ -631,6 +631,23 @@ def main():
     assert host_game.status_label.text == "Your turn (X)"
     assert guest_game.status_label.text == "Peer turn (X)"
 
+    # Both players can send chat while the guest is waiting for X to move.
+    assert host_game.chat in host_game.sprites
+    assert guest_game.chat in guest_game.sprites
+    assert host_game.board.rect.right < host_game.chat.rect.left
+    assert host_app.screen.get_rect().contains(host_game.chat.rect)
+    click(guest_app, guest_game.chat.input.rect.center)
+    guest_game.chat.input.set_text("Chào bạn!")
+    guest_app.handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    host_app.step()
+    assert list(guest_game.chat.lines) == ["You: Chào bạn!"]
+    assert host_game.chat.lines[-1].endswith(": Chào bạn!")
+    host_game.chat.input.set_text("Hello!")
+    click(host_app, host_game.chat.send_button.rect.center)
+    guest_app.step()
+    assert guest_game.chat.lines[-1].endswith(": Hello!")
+    assert not guest_game.chat.input.text
+
     # Guest cannot move on X's turn.
     click(guest_app, cell_pos(guest_game.board, 0, 0))
     assert guest_game.board.moves == []
@@ -670,6 +687,7 @@ def main():
     assert host_game.local_player == Board.PLAYER_O
     assert guest_game.local_player == Board.PLAYER_X
     assert guest_game.status_label.text == "Your turn (X)"
+    assert guest_game.chat.lines[-1].endswith(": Hello!")
 
     # Guest leaves -> host is notified of disconnection.
     click(guest_app, guest_game.home_button.rect.center)
@@ -681,6 +699,8 @@ def main():
     for _ in range(3):
         host_app.step()
     assert not host_game.peer_connected
+    assert not host_game.chat.input.editable
+    assert not host_game.chat.send_button.enabled
     assert host_app.dialog is not None
     assert host_app.dialog.title == "Opponent left the game"
     host_app.flow.peer.close(notify=False)

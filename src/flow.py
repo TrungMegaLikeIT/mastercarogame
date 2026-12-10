@@ -117,6 +117,9 @@ class GameFlow:
         elif self.game is not None:
             self.game.set_rematch_waiting(True)
 
+    def send_chat(self, text):
+        return self.peer.send_chat(text)
+
     def _start_online_game(self, peer_name, local_piece):
         if self.session is not None:
             self.session.start_new(PlayMode.ONLINE)
@@ -130,7 +133,12 @@ class GameFlow:
         kind = event[0]
         if kind == "connected":
             info = event[1]
+            if self.game is not None:
+                self.game.chat.reset()
             self._start_online_game(info["peer_name"], info["local_piece"])
+        elif kind == "chat":
+            if self.game is not None:
+                self.game.chat.add_message(self.game.peer_name, event[1])
         elif kind == "move":
             _, row, col, player = event
             if (

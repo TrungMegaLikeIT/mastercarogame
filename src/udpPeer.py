@@ -201,6 +201,19 @@ class UdpPeer:
             now=now,
         )
 
+    def send_chat(self, text):
+        text = self._chat_text(text)
+        if self.state != self.STATE_CONNECTED or not text:
+            return False
+        self._send_reliable({"type": "CHAT", "text": text})
+        return True
+
+    @staticmethod
+    def _chat_text(text):
+        if isinstance(text, str) and len(text) <= settings.CHAT_MAX_LENGTH:
+            return "".join(char for char in text if char.isprintable()).strip()
+        return ""
+
     def request_rematch(self, now=None):
         """Request or accept a rematch; returns True if rematch starts immediately."""
         if self.state != self.STATE_CONNECTED:
@@ -367,7 +380,7 @@ class UdpPeer:
             self.close(notify=False)
             events.append(("disconnected", "Opponent left the game"))
             return
-        if kind in ("MOVE", "REMATCH_REQ"):
+        if kind in ("MOVE", "REMATCH_REQ", "CHAT"):
             self._handle_reliable(packet, events)
 
     def _handle_reliable(self, packet, events):
@@ -404,6 +417,10 @@ class UdpPeer:
                 self.rematch_remote = True
                 events.append(("rematch_req",))
                 self._maybe_start_rematch(events)
+        elif kind == "CHAT":
+            text = self._chat_text(packet.get("text"))
+            if text:
+                events.append(("chat", text))
 
     def complete_rematch_if_ready(self):
         """Advance round state when both local and remote requested rematch."""

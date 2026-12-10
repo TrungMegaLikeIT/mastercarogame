@@ -2,6 +2,7 @@ import settings
 from screen import Screen
 from Button import Button
 from board import Board
+from chatBox import ChatBox
 from label import Label
 from states import PlayMode
 
@@ -23,6 +24,7 @@ class GameScreen(Screen):
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
         self.peer_label = Label("", font_size=settings.SMALL_FONT_SIZE, unicode=True)
+        self.chat = ChatBox(flow.send_chat)
         self.save_button = Button(
             "Save",
             flow.save,
@@ -42,8 +44,8 @@ class GameScreen(Screen):
         self.rematch_button = Button(
             "Rematch",
             flow.request_rematch,
-            width=settings.SMALL_BUTTON_WIDTH,
-            height=settings.SMALL_BUTTON_HEIGHT,
+            width=settings.REMATCH_BUTTON_WIDTH,
+            height=settings.REMATCH_BUTTON_HEIGHT,
             color="green",
             font_size=settings.SMALL_FONT_SIZE,
         )
@@ -83,6 +85,7 @@ class GameScreen(Screen):
         self.local_player = local_player
         self.peer_name = peer_name or "Opponent"
         self.peer_connected = True
+        self.chat.set_connected(True)
         self.rematch_button.set_text("Rematch")
         self.rematch_button.set_enabled(True)
         self._set_peer_text(f"vs {self.peer_name} (UDP)")
@@ -101,6 +104,7 @@ class GameScreen(Screen):
 
     def set_peer_disconnected(self, reason=""):
         self.peer_connected = False
+        self.chat.set_connected(False)
         if reason:
             self._set_peer_text(reason)
         self.status_label.set_text(self._status_text())
@@ -114,6 +118,9 @@ class GameScreen(Screen):
     def _sync_mode_widgets(self):
         if self._is_online():
             self.sprites.remove(self.save_button, self.save_as_button)
+            if self.chat not in self.sprites:
+                self.sprites.add(self.chat)
+                self._laid_out_size = None
             if self.board.is_over and self.peer_connected:
                 self.sprites.add(self.rematch_button)
             else:
@@ -121,6 +128,9 @@ class GameScreen(Screen):
         else:
             self.sprites.add(self.save_button, self.save_as_button)
             self.sprites.remove(self.rematch_button)
+            if self.chat in self.sprites:
+                self.sprites.remove(self.chat)
+                self._laid_out_size = None
             self.peer_label.set_text("")
 
     def _is_opponent_turn(self):
@@ -144,6 +154,7 @@ class GameScreen(Screen):
             return
         buttons = [self.home_button, self.settings_button]
         if self._is_online():
+            self.chat.handle_event(event)
             if self.rematch_button in self.sprites:
                 buttons.append(self.rematch_button)
         else:
@@ -200,6 +211,16 @@ class GameScreen(Screen):
     def arrange(self, surface):
         center_x = surface.get_width() // 2
         self.board.rect.midtop = (center_x, settings.BOARD_MARGIN)
+        if self._is_online():
+            self.board.rect.left = max(
+                settings.BOARD_MARGIN,
+                min(
+                    self.board.rect.left - settings.ONLINE_BOARD_SHIFT,
+                    surface.get_width() - settings.BOARD_MARGIN - self.board.rect.width
+                    - settings.CHAT_GAP - self.chat.rect.width,
+                ),
+            )
+            self.chat.arrange((self.board.rect.right + settings.CHAT_GAP, self.board.rect.top))
         self._peer_max_width = max(
             120,
             surface.get_width()
@@ -219,6 +240,16 @@ class GameScreen(Screen):
             self.status_label.rect.left,
             self.peer_label.rect.bottom + 20,
         )
+        if self._is_online():
+            self.status_label.rect.midleft = (
+                self.board.rect.left, self.board.rect.bottom + settings.SMALL_BUTTON_HEIGHT // 2,
+            )
+            self.peer_label.rect.midleft = (
+                self.chat.rect.left, self.status_label.rect.centery,
+            )
+            self.rematch_button.rect.midtop = (
+                self.chat.rect.centerx, self.chat.rect.bottom + settings.CHAT_GAP,
+            )
         self.save_button.rect.topleft = (
             settings.BUTTON_MARGIN,
             settings.BUTTON_MARGIN,

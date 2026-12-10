@@ -107,7 +107,12 @@ class TextBox(pygame.sprite.Sprite):
             )
         if self.text:
             color = settings.TEXT_COLOR if self.editable else settings.DISABLED_TEXT_COLOR
-            value = self.font.render(self.text, True, color)
+            text = self.text
+            if self.focused:
+                available_width = self.width - 2 * settings.TEXTBOX_INSET
+                while text and self.font.size(text)[0] > available_width:
+                    text = text[1:]
+            value = self.font.render(text, True, color)
         elif self.editable:
             value = self.font.render("", True, settings.TEXT_COLOR)
         else:
