@@ -43,22 +43,22 @@ def parse_endpoint(ip_text, port_text="", default_port=settings.UDP_DEFAULT_PORT
     if not raw_ip:
         raise ValueError("Enter host IP")
     host = raw_ip
+    inline_port = ""
     if ":" in raw_ip:
         if raw_ip.count(":") != 1:
             raise ValueError("Invalid IP format")
         host, inline_port = raw_ip.split(":", 1)
         host = host.strip()
-        if not raw_port:
-            raw_port = inline_port.strip()
+        inline_port = inline_port.strip()
     if not host:
         raise ValueError("Enter host IP")
-    if not raw_port:
-        port = default_port
-    else:
-        try:
-            port = int(raw_port)
-        except ValueError as exc:
-            raise ValueError("Port must be a number") from exc
+    try:
+        port = int(inline_port or raw_port or default_port)
+        conflicting_ports = inline_port and raw_port and port != int(raw_port)
+    except ValueError as exc:
+        raise ValueError("Port must be a number") from exc
+    if conflicting_ports:
+        raise ValueError("Host address and Port field specify different ports")
     if not (1 <= port <= 65535):
         raise ValueError("Port must be 1-65535")
     try:
@@ -428,8 +428,12 @@ class UdpPeer:
             timeout_s = settings.UDP_CONNECT_TIMEOUT_MS / 1000.0
             hello_s = settings.UDP_HELLO_INTERVAL_MS / 1000.0
             if now - self.connect_started_at >= timeout_s:
+                host, port = self.peer_addr
                 self.close(notify=False)
-                events.append(("error", "Connection timed out"))
+                events.append((
+                    "error",
+                    f"No response from {host}:{port} (UDP). Check the host address and port.",
+                ))
             elif now - self.last_hello_at >= hello_s:
                 self.last_hello_at = now
                 self._send_hello()
