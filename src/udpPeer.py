@@ -1,5 +1,6 @@
 """UDP peer-to-peer transport and lightweight reliability for online Caro."""
 import json
+import secrets
 import socket
 import time
 
@@ -66,7 +67,10 @@ def parse_endpoint(ip_text, port_text="", default_port=settings.UDP_DEFAULT_PORT
         raise ValueError("Invalid IP or host") from exc
     if not infos:
         raise ValueError("Invalid IP or host")
-    return infos[0][4][0], port
+    resolved = infos[0][4][0]
+    if resolved == "0.0.0.0":
+        raise ValueError("Invalid IP or host")
+    return resolved, port
 
 
 class UdpPeer:
@@ -79,6 +83,7 @@ class UdpPeer:
 
     HOST_PIECE = 1
     GUEST_PIECE = 2
+    MAX_REORDER_WINDOW = 64
 
     def __init__(self):
         self.sock = None
@@ -89,12 +94,15 @@ class UdpPeer:
         self.local_piece = self.HOST_PIECE
         self.peer_addr = None
         self.bind_port = None
+        self.conn_id = None
+        self.peer_conn_id = None
         self.out_seq = 0
         self.in_seq = 0
         self.round_id = 0
         self.rematch_local = False
         self.rematch_remote = False
         self.pending = {}
+        self.recv_buffer = {}
         self.connect_started_at = 0.0
         self.last_hello_at = 0.0
         self.last_ping_sent_at = 0.0
@@ -138,14 +146,24 @@ class UdpPeer:
         self.local_piece = self.GUEST_PIECE
         self.peer_addr = (host, port)
         self.bind_port = sock.getsockname()[1]
+        self.conn_id = secrets.token_hex(4)
         self.connect_started_at = now
         self.last_hello_at = now
-        self._send({"type": "HELLO", "name": self.local_name, "proto": 1}, self.peer_addr)
+        self._send_hello()
 
     def close(self, notify=True):
-        if notify and self.sock is not None and self.state == self.STATE_CONNECTED:
+        if (
+            notify
+            and self.sock is not None
+            and self.peer_addr is not None
+            and self.state in (self.STATE_CONNECTED, self.STATE_CONNECTING)
+        ):
+            payload = {"type": "BYE"}
+            cid = self.conn_id or self.peer_conn_id
+            if cid is not None:
+                payload["conn_id"] = cid
             for _ in range(2):
-                self._send({"type": "BYE"}, self.peer_addr)
+                self._send(payload, self.peer_addr)
         if self.sock is not None:
             try:
                 self.sock.close()
@@ -160,12 +178,19 @@ class UdpPeer:
         self.peer_name = ""
         self.peer_addr = None
         self.bind_port = None
+        self.conn_id = None
+        self.peer_conn_id = None
         self.out_seq = 0
         self.in_seq = 0
         self.round_id = 0
         self.rematch_local = False
         self.rematch_remote = False
         self.pending.clear()
+        self.recv_buffer.clear()
+        self.connect_started_at = 0.0
+        self.last_hello_at = 0.0
+        self.last_ping_sent_at = 0.0
+        self.last_recv_at = 0.0
 
     # -- outbound --------------------------------------------------------
 
@@ -173,7 +198,7 @@ class UdpPeer:
         if self.state != self.STATE_CONNECTED:
             return
         self._send_reliable(
-            {"type": "MOVE", "row": row, "col": col, "player": player},
+            {"type": "MOVE", "row": row, "col": col, "player": player, "round": self.round_id},
             now=now,
         )
 
@@ -188,6 +213,12 @@ class UdpPeer:
                 now=now,
             )
         return self.rematch_local and self.rematch_remote
+
+    def _send_hello(self):
+        self._send(
+            {"type": "HELLO", "name": self.local_name, "proto": 1, "conn_id": self.conn_id},
+            self.peer_addr,
+        )
 
     def _send_reliable(self, payload, now=None):
         now = time.monotonic() if now is None else now
@@ -249,6 +280,11 @@ class UdpPeer:
                 reason = packet.get("reason") or "Room is full"
                 self.close(notify=False)
                 events.append(("error", reason))
+        elif kind == "BYE" and self.state == self.STATE_CONNECTING and addr == self.peer_addr:
+            cid = packet.get("conn_id")
+            if cid in (None, self.conn_id):
+                self.close(notify=False)
+                events.append(("error", "Host closed the room"))
         elif self.state == self.STATE_CONNECTED and addr == self.peer_addr:
             self._on_peer_packet(packet, now, events)
 
@@ -256,6 +292,7 @@ class UdpPeer:
         if self.state == self.STATE_HOSTING:
             self.peer_addr = addr
             self.peer_name = str(packet.get("name") or "Guest")
+            self.peer_conn_id = packet.get("conn_id")
             self.local_piece = self.HOST_PIECE
             self.state = self.STATE_CONNECTED
             self.last_recv_at = now
@@ -266,27 +303,44 @@ class UdpPeer:
                 {"peer_name": self.peer_name, "local_piece": self.local_piece},
             ))
         elif self.state == self.STATE_CONNECTED:
-            if addr == self.peer_addr and self.out_seq == 0 and self.in_seq == 0:
-                self._send_welcome(addr)
-            elif addr != self.peer_addr:
+            if addr == self.peer_addr:
+                cid = packet.get("conn_id")
+                same_handshake = (
+                    (cid is not None and cid == self.peer_conn_id)
+                    or (cid is None and self.peer_conn_id is None and self.out_seq == 0 and self.in_seq == 0)
+                )
+                if same_handshake:
+                    self.last_recv_at = now
+                    self._send_welcome(addr)
+                else:
+                    self._send({"type": "BUSY", "reason": "Room is full"}, addr)
+            else:
                 self._send({"type": "BUSY", "reason": "Room is full"}, addr)
 
     def _send_welcome(self, addr):
-        self._send(
-            {
-                "type": "WELCOME",
-                "name": self.local_name,
-                "host_piece": self.HOST_PIECE,
-                "guest_piece": self.GUEST_PIECE,
-            },
-            addr,
-        )
+        payload = {
+            "type": "WELCOME",
+            "name": self.local_name,
+            "host_piece": self.HOST_PIECE,
+            "guest_piece": self.GUEST_PIECE,
+        }
+        if self.peer_conn_id is not None:
+            payload["conn_id"] = self.peer_conn_id
+        self._send(payload, addr)
 
     def _on_welcome(self, packet, addr, now, events):
         if self.state != self.STATE_CONNECTING or addr != self.peer_addr:
             return
+        cid = packet.get("conn_id")
+        if cid is not None and cid != self.conn_id:
+            return
         self.peer_name = str(packet.get("name") or "Host")
-        self.local_piece = int(packet.get("guest_piece", self.GUEST_PIECE))
+        guest_piece = packet.get("guest_piece")
+        self.local_piece = (
+            guest_piece
+            if guest_piece in (self.HOST_PIECE, self.GUEST_PIECE)
+            else self.GUEST_PIECE
+        )
         self.state = self.STATE_CONNECTED
         self.last_recv_at = now
         self.last_ping_sent_at = now
@@ -307,28 +361,50 @@ class UdpPeer:
         if kind == "PONG":
             return
         if kind == "BYE":
+            cid = packet.get("conn_id")
+            expected = self.conn_id or self.peer_conn_id
+            if cid is not None and expected is not None and cid != expected:
+                return
             self.close(notify=False)
             events.append(("disconnected", "Opponent left the game"))
             return
         if kind in ("MOVE", "REMATCH_REQ"):
-            seq = packet.get("seq")
-            if not isinstance(seq, int):
-                return
-            self._send({"type": "ACK", "seq": seq}, self.peer_addr)
-            if seq <= self.in_seq:
-                return
-            self.in_seq = seq
-            if kind == "MOVE":
-                row = packet.get("row")
-                col = packet.get("col")
-                player = packet.get("player")
-                if all(isinstance(val, int) for val in (row, col, player)):
-                    events.append(("move", row, col, player))
-            elif kind == "REMATCH_REQ":
-                if packet.get("round") == self.round_id:
-                    self.rematch_remote = True
-                    events.append(("rematch_req",))
-                    self._maybe_start_rematch(events)
+            self._handle_reliable(packet, events)
+
+    def _handle_reliable(self, packet, events):
+        seq = packet.get("seq")
+        if type(seq) is not int or seq <= 0 or seq > self.in_seq + self.MAX_REORDER_WINDOW:
+            return
+        self._send({"type": "ACK", "seq": seq}, self.peer_addr)
+        if seq <= self.in_seq:
+            return
+        if seq > self.in_seq + 1:
+            self.recv_buffer.setdefault(seq, packet)
+            return
+        current = packet
+        while current is not None and self.state == self.STATE_CONNECTED:
+            self.in_seq += 1
+            self._process_reliable_packet(current, events)
+            current = self.recv_buffer.pop(self.in_seq + 1, None)
+
+    def _process_reliable_packet(self, packet, events):
+        kind = packet.get("type")
+        if kind == "MOVE":
+            row = packet.get("row")
+            col = packet.get("col")
+            player = packet.get("player")
+            round_id = packet.get("round", self.round_id)
+            if (
+                all(type(val) is int for val in (row, col, player))
+                and type(round_id) is int
+                and round_id == self.round_id
+            ):
+                events.append(("move", row, col, player))
+        elif kind == "REMATCH_REQ":
+            if packet.get("round") == self.round_id:
+                self.rematch_remote = True
+                events.append(("rematch_req",))
+                self._maybe_start_rematch(events)
 
     def complete_rematch_if_ready(self):
         """Advance round state when both local and remote requested rematch."""
@@ -356,10 +432,7 @@ class UdpPeer:
                 events.append(("error", "Connection timed out"))
             elif now - self.last_hello_at >= hello_s:
                 self.last_hello_at = now
-                self._send(
-                    {"type": "HELLO", "name": self.local_name, "proto": 1},
-                    self.peer_addr,
-                )
+                self._send_hello()
         elif self.state == self.STATE_CONNECTED:
             peer_timeout_s = settings.UDP_PEER_TIMEOUT_MS / 1000.0
             if now - self.last_recv_at >= peer_timeout_s:

@@ -14,6 +14,12 @@ class GameScreen(Screen):
         self.local_player = Board.PLAYER_X
         self.peer_name = ""
         self.peer_connected = True
+        self._peer_max_width = (
+            settings.WINDOW_WIDTH
+            - (settings.WINDOW_WIDTH + settings.BOARD_COLS * settings.BOARD_CELL_SIZE) // 2
+            - settings.STATUS_GAP
+            - settings.BUTTON_MARGIN
+        )
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
         self.peer_label = Label("", font_size=settings.SMALL_FONT_SIZE, unicode=True)
@@ -64,13 +70,22 @@ class GameScreen(Screen):
         self.board.reset()
         self.after_move(self.board)
 
+    def _set_peer_text(self, text):
+        font = self.peer_label.font
+        max_width = max(120, self._peer_max_width)
+        if font.size(text)[0] > max_width:
+            while text and font.size(text + "\u2026")[0] > max_width:
+                text = text[:-1]
+            text = text + "\u2026"
+        self.peer_label.set_text(text)
+
     def start_online(self, local_player, peer_name):
         self.local_player = local_player
         self.peer_name = peer_name or "Opponent"
         self.peer_connected = True
         self.rematch_button.set_text("Rematch")
         self.rematch_button.set_enabled(True)
-        self.peer_label.set_text(f"vs {self.peer_name} (UDP)")
+        self._set_peer_text(f"vs {self.peer_name} (UDP)")
         self.new_game()
 
     def set_rematch_waiting(self, waiting):
@@ -82,12 +97,12 @@ class GameScreen(Screen):
             self.rematch_button.set_enabled(True)
 
     def set_peer_rematch(self):
-        self.peer_label.set_text(f"{self.peer_name} wants rematch!")
+        self._set_peer_text(f"{self.peer_name} wants rematch!")
 
     def set_peer_disconnected(self, reason=""):
         self.peer_connected = False
         if reason:
-            self.peer_label.set_text(reason)
+            self._set_peer_text(reason)
         self.status_label.set_text(self._status_text())
         self._sync_mode_widgets()
 
@@ -185,6 +200,13 @@ class GameScreen(Screen):
     def arrange(self, surface):
         center_x = surface.get_width() // 2
         self.board.rect.midtop = (center_x, settings.BOARD_MARGIN)
+        self._peer_max_width = max(
+            120,
+            surface.get_width()
+            - self.board.rect.right
+            - settings.STATUS_GAP
+            - settings.BUTTON_MARGIN,
+        )
         self.status_label.rect.midleft = (
             self.board.rect.right + settings.STATUS_GAP,
             self.board.rect.centery,

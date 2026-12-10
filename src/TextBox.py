@@ -50,16 +50,35 @@ class TextBox(pygame.sprite.Sprite):
 
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            self.focused = self.editable and self.rect.collidepoint(event.pos)
+            focused = self.editable and self.rect.collidepoint(event.pos)
+            if focused != self.focused:
+                self.focused = focused
+                self._redraw(cursor=focused)
         elif event.type == pygame.KEYDOWN and self.focused:
             self._on_key(event)
+
+    def _paste_text(self):
+        try:
+            clip = pygame.scrap.get_text() or ""
+        except (pygame.error, AttributeError):
+            return ""
+        return "".join(ch for ch in clip if ch.isprintable() and ch not in "\r\n\t")
 
     def _on_key(self, event):
         if event.key == pygame.K_RETURN:
             self.focused = False
             self._redraw()
             return
-        if event.key == pygame.K_BACKSPACE:
+        if event.key == pygame.K_v and event.mod & pygame.KMOD_CTRL:
+            pasted = self._paste_text()
+            if not pasted:
+                return
+            if self.max_length is not None:
+                pasted = pasted[: max(0, self.max_length - len(self.text))]
+            if not pasted:
+                return
+            self.text += pasted
+        elif event.key == pygame.K_BACKSPACE:
             if not self.text:
                 return
             self.text = self.text[:-1]

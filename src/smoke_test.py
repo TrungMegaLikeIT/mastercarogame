@@ -508,6 +508,73 @@ def main():
     assert parse_endpoint("127.0.0.1") == ("127.0.0.1", settings.UDP_DEFAULT_PORT)
     assert parse_endpoint("127.0.0.1:6123") == ("127.0.0.1", 6123)
     assert parse_endpoint("127.0.0.1", "6200") == ("127.0.0.1", 6200)
+    try:
+        parse_endpoint("0.0.0.0")
+        raise AssertionError("0.0.0.0 should be rejected")
+    except ValueError:
+        pass
+
+    # Lost WELCOME + host already moved (out_seq > 0): guest HELLO retry still connects.
+    p_host = UdpPeer()
+    p_port = p_host.host(0, name="Host")
+    p_guest = UdpPeer()
+    p_guest.join("127.0.0.1", p_port, name="Guest", now=0.0)
+    host_events = p_host.poll(now=0.01)
+    assert host_events[0][0] == "connected"
+    # Drop the initial WELCOME sitting in guest's socket buffer.
+    p_guest.sock.recvfrom(settings.UDP_BUFFER_SIZE)
+    assert p_guest.state == UdpPeer.STATE_CONNECTING
+    # Host places first move before guest receives WELCOME.
+    p_host.send_move(7, 7, UdpPeer.HOST_PIECE, now=0.02)
+    assert p_host.out_seq == 1
+    # Guest retries HELLO after interval -> host resends WELCOME, then resends MOVE.
+    p_guest.poll(now=1.0)
+    p_host.poll(now=1.01)
+    guest_events = p_guest.poll(now=1.02)
+    assert any(ev[0] == "connected" for ev in guest_events)
+    if ("move", 7, 7, UdpPeer.HOST_PIECE) not in guest_events:
+        p_host.poll(now=2.0)
+        guest_events.extend(p_guest.poll(now=2.01))
+    assert ("move", 7, 7, UdpPeer.HOST_PIECE) in guest_events
+    p_guest.close(notify=False)
+    p_host.close(notify=False)
+
+    # Out-of-order MOVE(round=1) arriving before REMATCH_REQ(round=0) is buffered & ordered.
+    p1 = UdpPeer()
+    p2 = UdpPeer()
+    p1_port = p1.host(0, name="H")
+    p2.join("127.0.0.1", p1_port, name="G", now=0.0)
+    p1.poll(now=0.01)
+    p2.poll(now=0.02)
+    p1.request_rematch(now=0.1)
+    p2.poll(now=0.11)
+    assert p2.rematch_remote is True
+    # Simulate p2 accepting rematch (seq=1) and immediately moving (seq=2), delivered out-of-order.
+    p2.rematch_local = True
+    rematch_pkt = {"type": "REMATCH_REQ", "round": 0, "seq": 1}
+    move_pkt = {"type": "MOVE", "row": 5, "col": 5, "player": UdpPeer.HOST_PIECE, "round": 1, "seq": 2}
+    p2._send(move_pkt, p2.peer_addr)
+    p2._send(rematch_pkt, p2.peer_addr)
+    p1_events = p1.poll(now=0.2)
+    assert p1_events == [
+        ("rematch_req",),
+        ("rematch_start", UdpPeer.GUEST_PIECE),
+        ("move", 5, 5, UdpPeer.HOST_PIECE),
+    ]
+    p2.close(notify=False)
+    p1.close(notify=False)
+
+    # Host closing while guest is connecting notifies guest immediately via BYE.
+    p_host = UdpPeer()
+    p_port = p_host.host(0, name="H")
+    p_guest = UdpPeer()
+    p_guest.join("127.0.0.1", p_port, name="G", now=0.0)
+    p_host.poll(now=0.01)
+    p_guest.sock.recvfrom(settings.UDP_BUFFER_SIZE)  # drop WELCOME
+    p_host.close(notify=True)
+    guest_events = p_guest.poll(now=0.05)
+    assert guest_events == [("error", "Host closed the room")]
+    assert p_guest.state == UdpPeer.STATE_IDLE
 
     # Navigate Multi Mode -> Online -> Back.
     app.navigate(ScreenState.MULTI_MODE)
@@ -568,6 +635,10 @@ def main():
     click(guest_app, cell_pos(guest_game.board, 0, 0))
     assert guest_game.board.moves == []
 
+    # Remote packet impersonating local_player is ignored by GameFlow.
+    host_app.flow._handle_peer_event(("move", 0, 0, host_game.local_player))
+    assert host_game.board.moves == []
+
     # Play 5 in a row for host (X) to win.
     for col in range(settings.WIN_LENGTH):
         click(host_app, cell_pos(host_game.board, 0, col))
@@ -606,6 +677,7 @@ def main():
     yes_btn = next(b for b in guest_app.dialog.buttons if b.text == "Yes")
     click(guest_app, yes_btn.rect.center)
     assert guest_app.state == ScreenState.START
+    assert guest_app.flow.session.mode == PlayMode.OFFLINE
     for _ in range(3):
         host_app.step()
     assert not host_game.peer_connected

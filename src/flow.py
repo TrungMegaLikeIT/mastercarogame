@@ -137,6 +137,8 @@ class GameFlow:
                 self.session is not None
                 and self.session.mode == PlayMode.ONLINE
                 and self.game is not None
+                and self.game.peer_connected
+                and player != self.game.local_player
                 and self.game.board.current_player == player
             ):
                 self._applying_remote = True
@@ -276,6 +278,8 @@ class GameFlow:
 
     def _finish_leave(self, complete):
         self.peer.close(notify=True)
+        if self.session is not None and self.session.mode == PlayMode.ONLINE:
+            self.session.start_new(PlayMode.OFFLINE)
         complete()
 
     def _leave_without_saving(self, complete):

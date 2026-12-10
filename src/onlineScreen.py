@@ -42,6 +42,8 @@ class OnlineScreen(Screen):
         self.set_idle()
 
     def configure(self):
+        self.ip_box.focused = False
+        self.port_box.focused = False
         self.set_idle()
         self._laid_out_size = None
 
