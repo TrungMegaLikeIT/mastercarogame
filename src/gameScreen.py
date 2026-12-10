@@ -110,6 +110,20 @@ class GameScreen(Screen):
         self.status_label.set_text(self._status_text())
         self._sync_mode_widgets()
 
+    def set_peer_reconnecting(self):
+        self.set_peer_disconnected("Waiting for opponent")
+        self.status_label.set_text("Reconnecting…")
+
+    def set_peer_reconnected(self):
+        self.peer_connected = True
+        self.chat.set_connected(True)
+        if self.flow.peer.rematch_remote:
+            self.set_peer_rematch()
+        else:
+            self._set_peer_text(f"vs {self.peer_name} (UDP)")
+        self.status_label.set_text(self._status_text())
+        self._sync_mode_widgets()
+
     def after_move(self, board):
         self._sync_mode_widgets()
         self.status_label.set_text(self._status_text())

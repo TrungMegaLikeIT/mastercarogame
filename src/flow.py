@@ -163,6 +163,12 @@ class GameFlow:
         elif kind == "error":
             if self.online is not None:
                 self.online.set_error(event[1])
+        elif kind == "reconnecting":
+            if self.game is not None:
+                self.game.set_peer_reconnecting()
+        elif kind == "reconnected":
+            if self.game is not None:
+                self.game.set_peer_reconnected()
         elif kind == "disconnected":
             reason = event[1]
             if self.game is not None:

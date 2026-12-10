@@ -79,6 +79,7 @@ class UdpPeer:
     STATE_HOSTING = "hosting"
     STATE_CONNECTING = "connecting"
     STATE_CONNECTED = "connected"
+    STATE_RECONNECTING = "reconnecting"
 
     HOST_PIECE = 1
     GUEST_PIECE = 2
@@ -106,6 +107,8 @@ class UdpPeer:
         self.last_hello_at = 0.0
         self.last_ping_sent_at = 0.0
         self.last_recv_at = 0.0
+        self.reconnect_started_at = 0.0
+        self.reconnect_probe = None
 
     # -- lifecycle -------------------------------------------------------
 
@@ -155,7 +158,9 @@ class UdpPeer:
             notify
             and self.sock is not None
             and self.peer_addr is not None
-            and self.state in (self.STATE_CONNECTED, self.STATE_CONNECTING)
+            and self.state in (
+                self.STATE_CONNECTED, self.STATE_CONNECTING, self.STATE_RECONNECTING
+            )
         ):
             payload = {"type": "BYE"}
             cid = self.conn_id or self.peer_conn_id
@@ -190,6 +195,8 @@ class UdpPeer:
         self.last_hello_at = 0.0
         self.last_ping_sent_at = 0.0
         self.last_recv_at = 0.0
+        self.reconnect_started_at = 0.0
+        self.reconnect_probe = None
 
     # -- outbound --------------------------------------------------------
 
@@ -297,8 +304,21 @@ class UdpPeer:
             if cid in (None, self.conn_id):
                 self.close(notify=False)
                 events.append(("error", "Host closed the room"))
-        elif self.state == self.STATE_CONNECTED and addr == self.peer_addr:
+        elif addr == self.peer_addr:
+            if self.state == self.STATE_CONNECTED:
+                self._on_peer_packet(packet, now, events)
+            elif self.state == self.STATE_RECONNECTING:
+                self._on_reconnect_packet(packet, now, events)
+
+    def _on_reconnect_packet(self, packet, now, events):
+        kind = packet.get("type")
+        if kind in ("PING", "BYE"):
             self._on_peer_packet(packet, now, events)
+        elif kind == "PONG" and packet.get("ts") == self.reconnect_probe:
+            self.state = self.STATE_CONNECTED
+            self.last_recv_at = now
+            self.reconnect_probe = None
+            events.append(("reconnected",))
 
     def _on_hello(self, packet, addr, now, events):
         if self.state == self.STATE_HOSTING:
@@ -456,8 +476,11 @@ class UdpPeer:
         elif self.state == self.STATE_CONNECTED:
             peer_timeout_s = settings.UDP_PEER_TIMEOUT_MS / 1000.0
             if now - self.last_recv_at >= peer_timeout_s:
-                self.close(notify=False)
-                events.append(("disconnected", "Connection lost"))
+                self.state = self.STATE_RECONNECTING
+                self.reconnect_started_at = now
+                self.reconnect_probe = secrets.token_hex(8)
+                self._send_reconnect_probe(now)
+                events.append(("reconnecting",))
                 return
             resend_s = settings.UDP_RESEND_INTERVAL_MS / 1000.0
             for entry in self.pending.values():
@@ -468,3 +491,13 @@ class UdpPeer:
             if now - self.last_ping_sent_at >= ping_s:
                 self.last_ping_sent_at = now
                 self._send({"type": "PING", "ts": now}, self.peer_addr)
+        elif self.state == self.STATE_RECONNECTING:
+            if now - self.reconnect_started_at >= settings.UDP_RECONNECT_TIMEOUT_MS / 1000.0:
+                self.close(notify=False)
+                events.append(("disconnected", "Reconnect timed out"))
+            elif now - self.last_ping_sent_at >= settings.UDP_PING_INTERVAL_MS / 1000.0:
+                self._send_reconnect_probe(now)
+
+    def _send_reconnect_probe(self, now):
+        self.last_ping_sent_at = now
+        self._send({"type": "PING", "ts": self.reconnect_probe}, self.peer_addr)

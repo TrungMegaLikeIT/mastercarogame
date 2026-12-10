@@ -2,6 +2,8 @@
 import json
 import os
 import tempfile
+import time
+from unittest.mock import patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -537,7 +539,12 @@ def main():
         guest_events.extend(p_guest.poll(now=2.01))
     assert ("move", 7, 7, UdpPeer.HOST_PIECE) in guest_events
     p_guest.close(notify=False)
-    p_host.close(notify=False)
+    p_host.poll(now=2.02)  # Drain the final move ACK before measuring silence.
+    timeout = p_host.last_recv_at + settings.UDP_PEER_TIMEOUT_MS / 1000 + 0.01
+    assert p_host.poll(now=timeout) == [("reconnecting",)]
+    expired = timeout + settings.UDP_RECONNECT_TIMEOUT_MS / 1000 + 0.01
+    assert p_host.poll(now=expired) == [("disconnected", "Reconnect timed out")]
+    assert p_host.state == UdpPeer.STATE_IDLE
 
     # Out-of-order MOVE(round=1) arriving before REMATCH_REQ(round=0) is buffered & ordered.
     p1 = UdpPeer()
@@ -687,6 +694,37 @@ def main():
     assert host_game.local_player == Board.PLAYER_O
     assert guest_game.local_player == Board.PLAYER_X
     assert guest_game.status_label.text == "Your turn (X)"
+    assert guest_game.chat.lines[-1].endswith(": Hello!")
+
+    # Drop traffic in both directions, including a move, then restore the link.
+    peers = (host_app.flow.peer, guest_app.flow.peer)
+    apps = (host_app, guest_app)
+
+    def poll_online(now):
+        for online_app in apps:
+            for event in online_app.flow.peer.poll(now=now):
+                online_app.flow._handle_peer_event(event)
+
+    with patch.object(peers[0], "_send"), patch.object(peers[1], "_send"):
+        click(guest_app, cell_pos(guest_game.board, 3, 4))
+        host_app.step()
+        assert guest_game.board.moves == [(3, 4, Board.PLAYER_X)]
+        assert not host_game.board.moves
+        timed_out = time.monotonic() + settings.UDP_PEER_TIMEOUT_MS / 1000
+        poll_online(timed_out)
+        assert all(peer.state == UdpPeer.STATE_RECONNECTING for peer in peers)
+        assert not host_game.chat.input.editable
+        assert not guest_game.chat.input.editable
+        assert host_app.dialog is None and guest_app.dialog is None
+
+    retry = timed_out + settings.UDP_PING_INTERVAL_MS / 1000 + 0.01
+    for _ in range(4):
+        poll_online(retry)
+    assert all(peer.state == UdpPeer.STATE_CONNECTED for peer in peers)
+    assert host_game.board.moves == guest_game.board.moves == [(3, 4, Board.PLAYER_X)]
+    assert host_game.status_label.text == "Your turn (O)"
+    assert guest_game.status_label.text == "Peer turn (O)"
+    assert host_game.chat.input.editable and guest_game.chat.input.editable
     assert guest_game.chat.lines[-1].endswith(": Hello!")
 
     # Guest leaves -> host is notified of disconnection.
