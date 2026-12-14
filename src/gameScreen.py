@@ -11,6 +11,7 @@ class GameScreen(Screen):
         self.flow = flow
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
+        self.rule_label = Label("", font_size=settings.RULE_FONT_SIZE, unicode=True)
         self.save_button = Button(
             "Save",
             flow.save,
@@ -32,6 +33,7 @@ class GameScreen(Screen):
         self.sprites.add(
             self.board,
             self.status_label,
+            self.rule_label,
             self.save_button,
             self.save_as_button,
             self.home_button,
@@ -39,12 +41,14 @@ class GameScreen(Screen):
         )
         self.after_move(self.board)
 
-    def new_game(self):
+    def new_game(self, rule=None):
+        self.board.set_rule(rule)
         self.board.reset()
         self.after_move(self.board)
 
     def after_move(self, board):
         self.status_label.set_text(self._status_text())
+        self.rule_label.set_text(board.rule.board_label)
         self.flow.after_move(board)
 
     def _status_text(self):
@@ -63,6 +67,10 @@ class GameScreen(Screen):
         self.status_label.rect.midleft = (
             self.board.rect.right + settings.STATUS_GAP,
             self.board.rect.centery,
+        )
+        self.rule_label.rect.midleft = (
+            self.board.rect.right + settings.STATUS_GAP,
+            self.status_label.rect.bottom + settings.RULE_LABEL_GAP,
         )
         self.save_button.rect.topleft = (
             settings.BUTTON_MARGIN,

@@ -41,7 +41,7 @@ class SaveStore:
         return os.path.isfile(self.path(name))
 
     def list_saves(self):
-        """Saved games, newest first, as {name, saved_at, path}."""
+        """Saved games, newest first, as {name, saved_at, rule, path}."""
         saves = []
         try:
             entries = os.listdir(self.directory)
@@ -60,6 +60,7 @@ class SaveStore:
                 {
                     "name": os.path.splitext(file_name)[0],
                     "saved_at": data.get("saved_at", ""),
+                    "rule": data.get("rule", ""),
                     "path": path,
                 }
             )

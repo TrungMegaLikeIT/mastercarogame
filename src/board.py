@@ -2,6 +2,7 @@ import pygame
 
 import assets
 import settings
+from gameRule import DEFAULT_RULE, rule_by_key
 
 
 class Board(pygame.sprite.Sprite):
@@ -22,6 +23,7 @@ class Board(pygame.sprite.Sprite):
         self.cols = settings.BOARD_COLS
         self.cell_size = settings.BOARD_CELL_SIZE
         self.on_move = on_move
+        self.rule = DEFAULT_RULE
         self.grid = [[self.EMPTY] * self.cols for _ in range(self.rows)]
         self.moves = []
         self.current_player = self.PLAYER_X
@@ -47,6 +49,10 @@ class Board(pygame.sprite.Sprite):
     @property
     def size(self):
         return (self.cols * self.cell_size, self.rows * self.cell_size)
+
+    def set_rule(self, rule):
+        """Đổi luật thắng thua; luật được giữ nguyên khi bàn cờ được reset."""
+        self.rule = rule if rule is not None else DEFAULT_RULE
 
     def _create_grid(self):
         tile = self._load_image("board", "cell_empty.png")
@@ -128,6 +134,8 @@ class Board(pygame.sprite.Sprite):
     def _win_run(self, row, col, player):
         for step_row, step_col in ((0, 1), (1, 0), (1, 1), (1, -1)):
             cells = [(row, col)]
+            # ends[1] = ô ngay sau dãy, ends[-1] = ô ngay trước dãy.
+            ends = {}
             for sign in (1, -1):
                 next_row = row + step_row * sign
                 next_col = col + step_col * sign
@@ -138,15 +146,27 @@ class Board(pygame.sprite.Sprite):
                     cells.append((next_row, next_col))
                     next_row += step_row * sign
                     next_col += step_col * sign
-            if len(cells) >= settings.WIN_LENGTH:
+                ends[sign] = (next_row, next_col)
+            if len(cells) < settings.WIN_LENGTH:
+                continue
+            open_start = self._is_open(*ends[-1])
+            open_end = self._is_open(*ends[1])
+            if self.rule.accepts(
+                len(cells), open_start, open_end, settings.WIN_LENGTH
+            ):
                 return sorted(cells)
         return []
+
+    def _is_open(self, row, col):
+        """Ô ngay ngoài đầu dãy quân còn trống (rìa bàn thì không mở)."""
+        return self._inside(row, col) and self.grid[row][col] == self.EMPTY
 
     def to_state(self):
         return {
             "rows": self.rows,
             "cols": self.cols,
             "win_length": settings.WIN_LENGTH,
+            "rule": self.rule.key,
             "moves": [list(move) for move in self.moves],
             "current_player": self.current_player,
             "status": self.status,
@@ -154,6 +174,7 @@ class Board(pygame.sprite.Sprite):
 
     def load_state(self, state):
         self.reset()
+        self.set_rule(rule_by_key(state.get("rule", "")))
         for row, col, player in state.get("moves", []):
             if not self._inside(row, col) or self.grid[row][col] != self.EMPTY:
                 continue

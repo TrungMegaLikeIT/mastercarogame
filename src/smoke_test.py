@@ -16,6 +16,8 @@ import settings
 from app import App
 from board import Board
 from fileListView import FileListView
+from gameRule import DEFAULT_RULE, RULES, VietnamRule
+from ruleChooser import RuleChooser
 from saveStore import SaveStore
 from states import ScreenState
 
@@ -38,6 +40,42 @@ def press(key, unicode="", mod=0):
     pygame.event.post(
         pygame.event.Event(pygame.KEYDOWN, key=key, unicode=unicode, mod=mod)
     )
+
+
+def dialog_button(app, text):
+    for button in app.dialog.buttons:
+        if button.text == text:
+            return button
+    raise AssertionError("dialog button not found: %r" % text)
+
+
+def choose_rule(app, index):
+    """Bấm vào luật thứ `index` trong hộp thoại chọn luật."""
+    chooser = app.dialog.widgets[0]
+    assert isinstance(chooser, RuleChooser)
+    option = chooser._option_rect(index)
+    click(app, (chooser.rect.x + option.centerx, chooser.rect.y + option.centery))
+
+
+def start_new_game(app, index=0):
+    """Mở hộp thoại chọn luật rồi chọn luật thứ `index`."""
+    if app.state == ScreenState.START:
+        start = app.screens[ScreenState.START]
+        click(app, start.new_game_button.rect.center)
+    else:
+        app.flow.choose_rule()
+        app.step()
+    assert app.dialog is not None
+    assert app.dialog.title == "Choose a rule"
+    choose_rule(app, index)
+    assert app.dialog is None
+    assert app.state == ScreenState.GAME
+
+
+def play(board, cells):
+    """Đặt quân theo đúng thứ tự lượt đi (X, O, X, O...)."""
+    for row, col in cells:
+        assert board.place(row, col) is True
 
 
 def main():
@@ -89,10 +127,30 @@ def main():
     click(app, screen_settings.start_button.rect.center)
     assert app.state == ScreenState.START
 
-    # New Game -> game screen.
+    # New Game -> chọn luật -> game screen.
     click(app, start.new_game_button.rect.center)
-    assert app.state == ScreenState.GAME
+    assert app.state == ScreenState.START
+    assert app.dialog.title == "Choose a rule"
+    chooser = app.dialog.widgets[0]
+    assert isinstance(chooser, RuleChooser)
+    assert [rule.label for rule in chooser.rules] == ["Normal", "Vietnamese"]
+    assert chooser.rules == list(RULES)
+    # Esc đóng hộp thoại và ở lại màn hình start.
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert app.dialog is None
+    assert app.state == ScreenState.START
+    # Cancel giữ người chơi ở màn hình start.
+    click(app, start.new_game_button.rect.center)
+    assert app.dialog.title == "Choose a rule"
+    click(app, dialog_button(app, "Cancel").rect.center)
+    assert app.dialog is None
+    assert app.state == ScreenState.START
+    # Chọn luật thông thường thì vào màn hình game.
+    start_new_game(app, 0)
     game = app.screens[ScreenState.GAME]
+    assert game.board.rule.key == "normal"
+    assert game.rule_label.text == DEFAULT_RULE.board_label
     app.step()
     assert game.board.rect.size == (
         settings.BOARD_COLS * settings.BOARD_CELL_SIZE,
@@ -147,6 +205,106 @@ def main():
     locked = [row[:] for row in game.board.grid]
     click(app, cell_pos(game.board, 10, 10))
     assert game.board.grid == locked
+
+    # --- Luật chơi ------------------------------------------------------
+    # Luật Việt Nam: đúng 5 quân chỉ không thắng khi CẢ HAI đầu đều bị chặn.
+    vietnam = Board()
+    vietnam.set_rule(VietnamRule())
+    assert vietnam.rule.key == "vietnam"
+    # Hai đầu bị chặn bởi quân địch -> không thắng.
+    play(vietnam, [
+        (7, 3), (7, 2), (7, 4), (7, 8), (7, 5),
+        (13, 13), (7, 6), (13, 12), (7, 7),
+    ])
+    assert vietnam.status == Board.STATUS_PLAYING
+    assert vietnam.win_cells == []
+    # Chặn một đầu -> vẫn thắng.
+    one_end = Board()
+    one_end.set_rule(VietnamRule())
+    play(one_end, [
+        (7, 3), (7, 2), (7, 4), (13, 13), (7, 5),
+        (13, 12), (7, 6), (13, 11), (7, 7),
+    ])
+    assert one_end.status == Board.STATUS_X_WINS
+    assert len(one_end.win_cells) == settings.WIN_LENGTH
+    # Cả hai đầu đều mở -> thắng.
+    both_open = Board()
+    both_open.set_rule(VietnamRule())
+    play(both_open, [
+        (7, 3), (13, 13), (7, 4), (13, 12), (7, 5),
+        (13, 11), (7, 6), (13, 10), (7, 7),
+    ])
+    assert both_open.status == Board.STATUS_X_WINS
+    assert len(both_open.win_cells) == settings.WIN_LENGTH
+    # Rìa bàn chặn một đầu, đầu kia mở -> vẫn thắng.
+    edge = Board()
+    edge.set_rule(VietnamRule())
+    play(edge, [
+        (0, 0), (13, 13), (0, 1), (13, 12), (0, 2),
+        (13, 11), (0, 3), (13, 10), (0, 4),
+    ])
+    assert edge.status == Board.STATUS_X_WINS
+    # Rìa bàn chặn một đầu, quân địch chặn đầu kia -> không thắng.
+    edge_blocked = Board()
+    edge_blocked.set_rule(VietnamRule())
+    play(edge_blocked, [
+        (0, 0), (0, 5), (0, 1), (13, 12), (0, 2),
+        (13, 11), (0, 3), (13, 10), (0, 4),
+    ])
+    assert edge_blocked.status == Board.STATUS_PLAYING
+    assert edge_blocked.win_cells == []
+    # Sáu quân liền nhau luôn thắng. Vị trí này không tạo được bằng lượt chơi
+    # hợp lệ (5 quân đã thắng trước đó), nên dựng trực tiếp từ state.
+    six = Board()
+    six.set_rule(VietnamRule())
+    six.load_state({
+        "rule": "vietnam",
+        "moves": [[7, col, Board.PLAYER_X] for col in range(2, 8)],
+        "current_player": Board.PLAYER_O,
+        "status": Board.STATUS_X_WINS,
+    })
+    assert six.rule.key == "vietnam"
+    assert len(six.win_cells) == 6
+    # Cùng vị trí đó nhưng luật thông thường thì thắng ngay.
+    normal = Board()
+    normal.set_rule(DEFAULT_RULE)
+    play(normal, [
+        (7, 3), (7, 2), (7, 4), (7, 8), (7, 5),
+        (13, 13), (7, 6), (13, 12), (7, 7),
+    ])
+    assert normal.status == Board.STATUS_X_WINS
+
+    # Ván đã lưu giữ luật chơi, và danh sách Continue hiện luật đó.
+    start_new_game(app, 1)
+    assert game.board.rule.key == "vietnam"
+    assert game.rule_label.text == VietnamRule().board_label
+    click(app, cell_pos(game.board, 7, 7))
+    app.flow.session.save_as("viet")
+    with open(os.path.join(save_dir, "viet.data"), encoding="utf-8") as handle:
+        saved_viet = json.load(handle)
+    assert saved_viet["rule"] == "vietnam"
+    listed = [item for item in store.list_saves() if item["name"] == "viet"]
+    assert len(listed) == 1
+    assert listed[0]["rule"] == "vietnam"
+    view = FileListView(listed, lambda name: None, lambda name: None, lambda name: None)
+    assert view._rule_label(listed[0]) == VietnamRule().list_label
+
+    # Continue nạp lại đúng luật đã lưu.
+    app.flow.continue_game("viet")
+    assert game.board.rule.key == "vietnam"
+    assert game.rule_label.text == VietnamRule().board_label
+    assert len(game.board.moves) == 1
+    # File cũ không có trường "rule" thì dùng luật mặc định.
+    legacy = dict(saved_viet)
+    legacy.pop("rule")
+    legacy["name"] = "legacy"
+    store.write(store.path("legacy"), legacy)
+    app.flow.continue_game("legacy")
+    assert game.board.rule.key == DEFAULT_RULE.key
+    assert game.rule_label.text == DEFAULT_RULE.board_label
+    # Dọn hai file thử nghiệm để danh sách Continue phía sau giữ nguyên.
+    store.delete("viet")
+    store.delete("legacy")
 
     # A full board without five in a row is a draw.
     app.flow.new_game()
@@ -213,16 +371,10 @@ def main():
     store.delete("renamed")
     assert not store.exists("renamed")
 
-    def dialog_button(text):
-        for button in app.dialog.buttons:
-            if button.text == text:
-                return button
-        raise AssertionError("dialog button not found: %r" % text)
-
     # Continue opens the file list and loads the chosen save.
     click(app, game.home_button.rect.center)
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Yes").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
     assert app.state == ScreenState.START
     click(app, start.continue_button.rect.center)
     assert app.dialog.title == "Continue"
@@ -240,7 +392,7 @@ def main():
     # A clean save leaves without the Save/Save As question.
     click(app, game.home_button.rect.center)
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Yes").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
     assert app.dialog is None
     assert app.state == ScreenState.START
 
@@ -253,7 +405,7 @@ def main():
     box = app.dialog.widgets[0]
     assert box.text == "untitled_1"
     box.set_text(" đổi tên ")
-    click(app, dialog_button("OK").rect.center)
+    click(app, dialog_button(app, "OK").rect.center)
     assert app.dialog.title == "Continue"
     assert store.exists("đổi tên")
     assert not store.exists("untitled_1")
@@ -263,7 +415,7 @@ def main():
     delete = view._delete_rect(0)
     click(app, (view.rect.x + delete.centerx, view.rect.y + delete.centery))
     assert app.dialog.title == "Delete this save?"
-    click(app, dialog_button("Yes").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
     assert not store.exists("đổi tên")
     assert app.dialog.title == "Continue"
     app.close_dialog()
@@ -304,54 +456,54 @@ def main():
     app.close_dialog()
 
     # Empty board: asks to quit but offers no save dialog.
-    click(app, start.new_game_button.rect.center)
-    assert app.state == ScreenState.GAME
+    start_new_game(app)
     click(app, game.home_button.rect.center)
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Yes").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
     assert app.state == ScreenState.START
     assert app.dialog is None
 
-    # Cancel keeps the player in the game.
-    click(app, start.new_game_button.rect.center)
+    # No keeps the player in the game.
+    start_new_game(app)
     click(app, cell_pos(game.board, 5, 5))
     assert app.flow.session.is_tmp()
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Cancel").rect.center)
+    assert app.dialog.title == "Do you want to quit?"
+    click(app, dialog_button(app, "No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
 
     # Discard leaves without writing a file.
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Yes").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
     assert app.dialog.title == "Save before leaving?"
-    click(app, dialog_button("Discard").rect.center)
+    click(app, dialog_button(app, "Discard").rect.center)
     assert app.state == ScreenState.START
     assert app.dialog is None
 
     # Save on a .tmp session asks for a name, then leaves.
-    click(app, start.new_game_button.rect.center)
+    start_new_game(app)
     click(app, cell_pos(game.board, 6, 6))
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Yes").rect.center)
-    click(app, dialog_button("Save").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
+    click(app, dialog_button(app, "Save").rect.center)
     assert app.dialog.title == "Save As"
     app.dialog.widgets[0].set_text("quit save")
-    click(app, dialog_button("OK").rect.center)
+    click(app, dialog_button(app, "OK").rect.center)
     assert app.state == ScreenState.START
     assert store.exists("quit save")
     assert not os.path.exists(tmp_path)
 
     # A duplicate name is an error, and cancelling keeps playing.
-    click(app, start.new_game_button.rect.center)
+    start_new_game(app)
     click(app, cell_pos(game.board, 4, 4))
     click(app, game.home_button.rect.center)
-    click(app, dialog_button("Yes").rect.center)
-    click(app, dialog_button("Save As").rect.center)
+    click(app, dialog_button(app, "Yes").rect.center)
+    click(app, dialog_button(app, "Save As").rect.center)
     app.dialog.widgets[0].set_text("game one")
-    click(app, dialog_button("OK").rect.center)
+    click(app, dialog_button(app, "OK").rect.center)
     assert app.dialog.title == "Name already exists"
-    click(app, dialog_button("OK").rect.center)
+    click(app, dialog_button(app, "OK").rect.center)
     assert app.dialog.title == "Save As"
     app.close_dialog()
     assert app.state == ScreenState.GAME
@@ -383,7 +535,7 @@ def main():
     app.step()
     assert app.dialog.title == "Save As"
     app.dialog.widgets[0].set_text("hotkey save")
-    click(app, dialog_button("OK").rect.center)
+    click(app, dialog_button(app, "OK").rect.center)
     assert app.dialog is None
     assert app.state == ScreenState.GAME
     assert store.exists("hotkey save")
@@ -414,11 +566,11 @@ def main():
     app.step()
     assert not app.flow.session.dirty()
 
-    # Esc starts the quit flow; Cancel stays in the game.
+    # Esc starts the quit flow; No stays in the game.
     press(pygame.K_ESCAPE)
     app.step()
     assert app.dialog.title == "Do you want to quit?"
-    click(app, dialog_button("Cancel").rect.center)
+    click(app, dialog_button(app, "No").rect.center)
     assert app.state == ScreenState.GAME
     assert app.dialog is None
     app.flow.new_game()

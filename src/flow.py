@@ -1,6 +1,8 @@
 """Navigation, dialogs and the save/leave guard."""
 from dialog import Dialog
 from fileListView import FileListView
+from gameRule import DEFAULT_RULE
+from ruleChooser import RuleChooser
 from saveStore import SaveStore, sanitize
 from session import GameSession
 from states import ScreenState
@@ -25,11 +27,27 @@ class GameFlow:
         self.session = GameSession(game.board, self.store)
 
     # -- starting / continuing -------------------------------------------
-    def new_game(self):
+    def choose_rule(self):
+        """Hộp thoại chọn luật chơi; nút New Game gọi hàm này."""
+        chooser = RuleChooser(on_choose=self._start_with_rule)
+        self.open_dialog(
+            Dialog(
+                "Choose a rule",
+                [("Cancel", self.close_dialog)],
+                widgets=[chooser],
+                height=settings.RULE_DIALOG_HEIGHT,
+            )
+        )
+
+    def _start_with_rule(self, rule):
+        self.close_dialog()
+        self.new_game(rule)
+
+    def new_game(self, rule=None):
         if self.session is not None:
             self.session.start_new()
         if self.game is not None:
-            self.game.new_game()
+            self.game.new_game(rule or DEFAULT_RULE)
         self.navigate(ScreenState.GAME)
 
     def after_move(self, board):

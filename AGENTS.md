@@ -37,30 +37,42 @@ function specs, the 25 answered questions).
 - `states.py` — the `ScreenState` enum.
 - `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
   cached background.
-- `startScreen.py` — New Game / Continue / Settings.
+- `startScreen.py` — New Game / Continue / Settings (New Game opens the rule picker).
 - `settingScreen.py` — `configure(source_state)`, username box, Back to Game / Back to Start.
-- `gameScreen.py` — board + status label + Save / Save As (top-left) + Home / Settings; `after_move()`
-  updates the label and tells the flow (`.tmp` creation).
-- `board.py` — `Board`: grid, `moves`, `current_player`, `status`, `last_move`, `win_cells`;
-  `place()`, `cell_at()`, `reset()`, `to_state()`/`load_state()`; hover/last/win tiles, pieces
-  `x_red.png`/`o_blue.png`; `WIN_LENGTH` in a row wins, full board draws.
-- `label.py` — text `Label` sprite.
+- `gameScreen.py` — board + status label + rule label + Save / Save As (top-left) + Home / Settings;
+  `after_move()` updates the labels and tells the flow (`.tmp` creation).
+- `board.py` — `Board`: grid, `moves`, `current_player`, `status`, `last_move`, `win_cells`, `rule`;
+  `place()`, `cell_at()`, `reset()`, `set_rule()`, `to_state()`/`load_state()`; hover/last/win tiles,
+  pieces `x_red.png`/`o_blue.png`; the win line is decided by `self.rule.accepts(...)`.
+- `gameRule.py` — win rules (composition): `WinRule`, `NormalRule` (5+ wins), `VietnamRule`
+  (chặn 2 đầu), `RULES`, `DEFAULT_RULE`, `rule_by_key()` (missing/unknown key → default).
+- `ruleChooser.py` — `RuleChooser` widget: the rule cards inside the "Choose a rule" dialog.
+- `label.py` — text `Label` sprite (`unicode=True` for Vietnamese text).
 - `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
 - `TextBox.py` — generic editable text box (caption, max length, `on_change`, blinking cursor).
 - `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
-- `fileListView.py` — scrollable save list: name + date, Rename/Delete pills, wheel + draggable scrollbar.
-- `flow.py` — `GameFlow`: new game, continue, save / save as, leave guard, autosave tick.
+- `fileListView.py` — scrollable save list: name + date + rule, Rename/Delete pills, wheel + draggable scrollbar.
+- `flow.py` — `GameFlow`: rule picker (`choose_rule`), new game, continue, save / save as, leave
+  guard, autosave tick.
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `dirty`, `ensure_tmp()`, save, autosave.
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
-- `settings.py` — every tunable (display, UI, board, dialog, autosave).
+- `settings.py` — every tunable (display, UI, board, dialog, rule chooser, autosave).
 - `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
 - `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
 - `smoke_test.py` — headless regression check.
 
 ## Verified behavior (see `smoke_test.py`)
-- Start screen is the initial scene: **New Game → GAME, Continue → save list, Settings → SETTINGS**.
+- Start screen is the initial scene: **New Game → rule picker → GAME, Continue → save list,
+  Settings → SETTINGS**.
+- Two win rules: **normal** (5+ in a row wins) and **vietnam** (chặn 2 đầu — exactly 5 wins
+  unless **both ends are blocked**; blocking only one end still wins; the board edge counts as
+  blocked; 6+ always wins). The rule is
+  chosen in the "Choose a rule" dialog, kept by `Board.rule`, stored in the save file under
+  `"rule"` (missing/unknown → default rule), shown in the game screen rule label and in the
+  Continue list.
 - Game screen: 15×15 board (cell 36px, 540px) with red X / blue O stones, orange last-move tile and
-  green winning tiles; status label right of the board (`Turn: X`, `X wins!`, `O wins!`, `Draw`).
+  green winning tiles; status label right of the board (`Turn: X`, `X wins!`, `O wins!`, `Draw`)
+  plus a rule label underneath it.
 - ≥ `WIN_LENGTH` (5) in a row wins and locks the board; a full board without a line is a draw.
 - Settings: from START one button "Back to Start" and an editable username box; from GAME also
   "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).

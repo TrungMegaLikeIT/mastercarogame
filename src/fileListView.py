@@ -3,6 +3,7 @@ import pygame
 
 import assets
 import settings
+from gameRule import rule_by_key
 
 
 def _format_date(saved_at):
@@ -32,6 +33,7 @@ class FileListView(pygame.sprite.Sprite):
         self._drag_offset = 0
         self.name_font = assets.font(settings.FILE_NAME_FONT_SIZE, unicode=True)
         self.date_font = assets.font(settings.FILE_DATE_FONT_SIZE, unicode=True)
+        self.rule_font = assets.font(settings.FILE_RULE_FONT_SIZE, unicode=True)
         self.action_font = assets.font(settings.ACTION_FONT_SIZE, unicode=True)
         self.image = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         self.rect = self.image.get_rect()
@@ -162,6 +164,10 @@ class FileListView(pygame.sprite.Sprite):
             self._draw_row(index, save, row)
         self._draw_scrollbar()
 
+    def _rule_label(self, save):
+        """Tên luật chơi của ván cờ, hiển thị trong danh sách."""
+        return rule_by_key(save.get("rule", "")).list_label
+
     def _draw_row(self, index, save, row):
         if index == self._hover_row:
             color = settings.LIST_ROW_HOVER_COLOR
@@ -178,11 +184,16 @@ class FileListView(pygame.sprite.Sprite):
             (16, row.top + 8),
         )
         date = self._fit(
-            self.date_font, _format_date(save.get("saved_at", "")), 280
+            self.date_font, _format_date(save.get("saved_at", "")), 120
         )
         self.image.blit(
             self.date_font.render(date, True, settings.LIST_DATE_COLOR),
             (16, row.top + 38),
+        )
+        rule_text = self._fit(self.rule_font, self._rule_label(save), 170)
+        rendered = self.rule_font.render(rule_text, True, settings.LIST_RULE_COLOR)
+        self.image.blit(
+            rendered, (row.right - 232 - rendered.get_width(), row.top + 38)
         )
         self._draw_action(
             self._rename_rect(index), "Rename", settings.ACTION_RENAME_COLOR

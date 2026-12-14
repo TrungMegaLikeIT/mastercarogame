@@ -204,10 +204,12 @@ flowchart TD
 stateDiagram-v2
     [*] --> START
 
-    START --> GAME : New Game / flow.new_game()
+    START --> RULE_DIALOG : New Game / flow.choose_rule()
     START --> CONTINUE_DIALOG : Continue / flow.open_continue()
     START --> SETTINGS : Settings
 
+    RULE_DIALOG --> GAME : chọn luật / flow.new_game(rule)
+    RULE_DIALOG --> START : Cancel
     CONTINUE_DIALOG --> GAME : chọn 1 file / flow.continue_game(name)
     CONTINUE_DIALOG --> START : Close
 
@@ -229,6 +231,11 @@ stateDiagram-v2
         Là App.dialog (overlay),
         không phải ScreenState.
     end note
+
+    note right of RULE_DIALOG
+        Chọn luật chơi trước khi
+        vào màn hình GAME.
+    end note
 ```
 
 ## 5. Ván mới và nước đi đầu tiên
@@ -239,17 +246,23 @@ sequenceDiagram
     actor U as Người chơi
     participant SS as StartScreen
     participant F as GameFlow
+    participant D as Dialog
+    participant C as RuleChooser
     participant S as GameSession
     participant G as GameScreen
     participant B as Board
     participant A as App
 
     U->>SS: bấm "New Game"
-    SS->>F: new_game()
+    SS->>F: choose_rule()
+    F->>D: Dialog("Choose a rule", [Cancel], widgets=[RuleChooser])
+    U->>C: click 1 luật (normal / vietnam)
+    C->>F: on_choose(rule)
+    F->>D: close_dialog()
     F->>S: start_new() (xoá session.tmp cũ)
-    F->>G: new_game()
-    G->>B: reset()
-    G->>G: after_move(board) → status_label = "Turn: X"
+    F->>G: new_game(rule)
+    G->>B: set_rule(rule) + reset()
+    G->>G: after_move(board) → status_label = "Turn: X"<br/>rule_label = board.rule.board_label
     G->>F: after_move(board)
     F->>S: ensure_tmp() (bàn trống → không tạo)
     F->>A: navigate(GAME)
@@ -273,19 +286,28 @@ flowchart TD
     D -- sai --> Z
     D -- đúng --> E["Ghi moves + grid<br/>last_move = (row, col)"]
     E --> F["_update_status()"]
-    F --> G{"_win_run() >= WIN_LENGTH?"}
-    G -- đúng --> H["status = x_wins / o_wins<br/>win_cells = chuỗi thắng"]
-    G -- sai --> I{"Bảng đầy?"}
-    I -- đúng --> J["status = draw"]
-    I -- sai --> K["status = playing"]
-    H --> L["Đổi current_player"]
-    J --> L
-    K --> L
-    L --> M["_redraw(): nền → last → win tiles → quân → hover"]
-    M --> N["on_move(self) → GameScreen.after_move"]
-    N --> O["status_label: Turn / X wins! / O wins! / Draw"]
-    O --> P["flow.after_move → session.ensure_tmp()"]
+    F --> G["_win_run(): dãy quân liền nhau<br/>+ 2 đầu có mở không?"]
+    G --> H{"rule.accepts(run, open_start, open_end)?"}
+    H -- đúng --> I["status = x_wins / o_wins<br/>win_cells = chuỗi thắng"]
+    H -- sai --> J{"Bảng đầy?"}
+    J -- đúng --> K["status = draw"]
+    J -- sai --> L["status = playing"]
+    I --> M["Đổi current_player"]
+    K --> M
+    L --> M
+    M --> N["_redraw(): nền → last → win tiles → quân → hover"]
+    N --> O["on_move(self) → GameScreen.after_move"]
+    O --> P["status_label: Turn / X wins! / O wins! / Draw"]
+    P --> Q["flow.after_move → session.ensure_tmp()"]
 ```
+
+Luật thắng nằm trong `src/gameRule.py` (composition, `Board.rule`):
+
+| Luật | `accepts(run_length, open_start, open_end, win_length)` |
+|---|---|
+| `normal` | `run_length >= win_length` — không quan tâm hai đầu |
+| `vietnam` (chặn 2 đầu) | `run_length > win_length` → thắng; `run_length == win_length` → **không thắng khi cả hai đầu đều bị chặn**, chặn một đầu vẫn thắng (ô ngoài đầu dãy nằm trong bàn và còn trống thì đầu đó mở; rìa bàn = bị chặn) |
+
 
 ## 7. Continue — danh sách file lưu
 
@@ -301,15 +323,17 @@ sequenceDiagram
     participant G as GameScreen
 
     U->>F: Continue (StartScreen)
-    F->>ST: list_saves() (sort saved_at mới nhất trước)
+    F->>ST: list_saves() (sort saved_at mới nhất trước,<br/>kèm "rule" của mỗi file)
     alt Không có file
         F->>D: Dialog("No saved games", [OK])
     else Có file
         F->>D: Dialog("Continue", [Close], widgets=[FileListView])
+        Note right of V: Mỗi dòng hiện tên + ngày + luật chơi
         U->>V: click 1 dòng
         V->>F: _open_save(name)
         F->>D: close_dialog()
         F->>S: load(name) → board.load_state()
+        Note right of S: load_state đọc "rule" (thiếu/lạ → luật mặc định)
         F->>G: after_move(board) (cập nhật label)
         F->>F: navigate(GAME)
 
@@ -433,11 +457,12 @@ stateDiagram-v2
 
 | Hành động | Hàm vào | Hàm chính |
 |---|---|---|
-| Bấm New Game | `StartScreen` → `GameFlow.new_game` | `GameSession.start_new` → `GameScreen.new_game` → `Board.reset` |
+| Bấm New Game | `StartScreen` → `GameFlow.choose_rule` | `Dialog` + `RuleChooser` → `GameFlow.new_game(rule)` → `GameSession.start_new` → `GameScreen.new_game` → `Board.set_rule` + `Board.reset` |
+| Chọn luật | `RuleChooser` → `GameFlow._start_with_rule` | `Board.set_rule(rule)` → luật dùng để kiểm tra thắng |
 | Bấm Continue | `GameFlow.open_continue` | `SaveStore.list_saves` → `Dialog` + `FileListView` |
-| Chọn file | `FileListView` → `GameFlow._open_save` | `GameSession.load` → `Board.load_state` |
+| Chọn file | `FileListView` → `GameFlow._open_save` | `GameSession.load` → `Board.load_state` (khôi phục luật đã lưu) |
 | Đặt quân | `Board.handle_event` | `Board.place` → `GameScreen.after_move` → `GameSession.ensure_tmp` |
-| Thắng / hòa | `Board.place` | `Board._update_status` → `GameScreen._status_text` |
+| Thắng / hòa | `Board.place` | `Board._update_status` → `Board._win_run` → `rule.accepts` → `GameScreen._status_text` |
 | Save | `Button` / `Ctrl+S` → `GameFlow.save` | `GameSession.save` → `SaveStore.save` |
 | Save As | `Button` / `Ctrl+Shift+S` → `GameFlow.save_as` | `_ask_save_as` → `GameSession.save_as` |
 | Rời game | Home / Esc / X → `GameFlow.request_*` | `_guard_leave` → `_confirmed_leave` → `_ask_save` |
