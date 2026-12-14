@@ -30,60 +30,34 @@ function specs, the 25 answered questions).
   — never draw extra text on a baked-label image (the old `btn_*.png` are history, in `assets/removed/`).
 - All tunables live in `settings.py`; new module files use camelCase (`saveStore.py`, `fileListView.py`).
 
-## File map (`src/`, run everything from the repo root)
-- `main.py` — process bootstrap (`pygame.init` + `pygame.font.init` → `App().run()`).
-- `app.py` — `App(store=None)`: window, main loop, event routing (`handle_event`/`handle_key`), dialog
-  overlay, `navigate()`, `in_game()`.
-- `states.py` — the `ScreenState` enum.
-- `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
-  cached background.
-- `startScreen.py` — New Game / Continue / Settings (New Game opens the rule picker).
-- `settingScreen.py` — `configure(source_state)`, username box, Back to Game / Back to Start.
-- `gameScreen.py` — board + status label + rule label + Save / Save As (top-left) + Home / Settings;
-  `after_move()` updates the labels and tells the flow (`.tmp` creation).
-- `board.py` — `Board`: grid, `moves`, `current_player`, `status`, `last_move`, `win_cells`, `rule`;
-  `place()`, `cell_at()`, `reset()`, `set_rule()`, `to_state()`/`load_state()`; hover/last/win tiles,
-  pieces `x_red.png`/`o_blue.png`; the win line is decided by `self.rule.accepts(...)`.
-- `gameRule.py` — win rules (composition): `WinRule`, `NormalRule` (5+ wins), `VietnamRule`
-  (chặn 2 đầu), `RULES`, `DEFAULT_RULE`, `rule_by_key()` (missing/unknown key → default).
-- `ruleChooser.py` — `RuleChooser` widget: the rule cards inside the "Choose a rule" dialog.
-- `label.py` — text `Label` sprite (`unicode=True` for Vietnamese text).
-- `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
-- `TextBox.py` — generic editable text box (caption, max length, `on_change`, blinking cursor).
-- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
-- `fileListView.py` — scrollable save list: name + date + rule, Rename/Delete pills, wheel + draggable scrollbar.
-- `flow.py` — `GameFlow`: rule picker (`choose_rule`), new game, continue, save / save as, leave
-  guard, autosave tick.
-- `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `dirty`, `ensure_tmp()`, save, autosave.
-- `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
-- `settings.py` — every tunable (display, UI, board, dialog, rule chooser, autosave).
-- `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
-- `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
-- `smoke_test.py` — headless regression check.
+## File map (flat modules, run everything from repo root)
+- `main.py` — process bootstrap only (`pygame.init` + `pygame.font.init` → `App().run()`). No game logic.
+- `app.py` — `App`: owns the window, main loop (`run()`/`step()`), event dispatch and transitions.
+- `states.py` — the `ScreenState` enum used for scene switching.
+- `screen.py` — `Screen` base: sprite group, event fan-out, update, render, and `layout()`/`arrange()`
+  for size-aware positioning.
+- `startScreen.py`, `settingScreen.py`, `gameScreen.py` — the three screens.
+  `SettingScreen(navigate, source_state)` shows "Back to Game" only when reached from GAME;
+  `GameScreen.reset()` restores the board.
+- `board.py` — `Board(pygame.sprite.Sprite)`: grid rendering, `place()`, win detection.
+- `Button.py` — `Button(pygame.sprite.Sprite)`; screens duck-type `handle_event`/`update` on sprites.
+- `settings.py` — all tunables (display, UI, game). No hardcoded literals elsewhere.
+- `textures.py` — `solid_texture(size, color)`, the only texture factory.
+- `smoke_test.py` — headless regression check (see Run).
+- Naming is inconsistent/camelCase (`Button.py`, `startScreen.py`); match it when adding files.
 
-## Verified behavior (see `smoke_test.py`)
-- Start screen is the initial scene: **New Game → rule picker → GAME, Continue → save list,
-  Settings → SETTINGS**.
-- Two win rules: **normal** (5+ in a row wins) and **vietnam** (chặn 2 đầu — exactly 5 wins
-  unless **both ends are blocked**; blocking only one end still wins; the board edge counts as
-  blocked; 6+ always wins). The rule is
-  chosen in the "Choose a rule" dialog, kept by `Board.rule`, stored in the save file under
-  `"rule"` (missing/unknown → default rule), shown in the game screen rule label and in the
-  Continue list.
-- Game screen: 15×15 board (cell 36px, 540px) with red X / blue O stones, orange last-move tile and
-  green winning tiles; status label right of the board (`Turn: X`, `X wins!`, `O wins!`, `Draw`)
-  plus a rule label underneath it.
-- ≥ `WIN_LENGTH` (5) in a row wins and locks the board; a full board without a line is a draw.
-- Settings: from START one button "Back to Start" and an editable username box; from GAME also
-  "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).
-- Leaving the game (Home, Back to Start reached from GAME, **Esc**, window **QUIT**) asks
-  "Do you want to quit?" — Yes → save flow, No → leave **without** saving, Cancel → stay.
-  The save flow ("Save before leaving?") appears only when the session is a `.tmp` or has unsaved
-  changes: **Save** (nameless session behaves as Save As) / **Save As** / **Discard**.
-- A new game creates `saves/session.tmp` on its **first stone**; autosave runs every
-  `settings.AUTOSAVE_MS` (45 s) into the currently linked file and marks the session clean; the `.tmp`
-  is deleted after a real save. Continue lists only `.data` files, newest first, with rename/delete.
-- Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow, **F11** fullscreen.
+## Verified behavior (see smoke_test.py)
+- Start screen is the initial scene; buttons: Start → GAME, Settings → SETTINGS.
+- Game screen: 15×15 board (cell 32px) + Home (→ START) and Settings (→ SETTINGS) buttons below it.
+- Stones alternate X/O, occupied cells refuse moves, and `WIN_LENGTH` in a row sets `board.winner`
+  and locks the board.
+- Settings buttons depend on the source state: from START only "Back to Start"; from GAME also
+  "Back to Game". Leaving the game for good (Home or "Back to Start") calls
+  `GameScreen.reset()` → `Board.reset()` (empty grid, Player X turn, winner cleared). The same
+  `GameScreen` instance persists, so "Back to Game" keeps the moves and the win lock.
+- **F11** toggles fullscreen (mutates `settings.FULLSCREEN`, recreates the window). After a transition,
+  the incoming screen is positioned on its first frame — clicks computed before that use stale rects.
+- The window is `RESIZABLE`; `Screen.layout()` repositions sprites only when the surface size changes.
 
 ## Gotchas
 - `Kenney Future.ttf` has **no Vietnamese diacritics** — user text (username, file names) must use
