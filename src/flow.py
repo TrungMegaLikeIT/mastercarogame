@@ -107,7 +107,14 @@ class GameFlow:
         self.navigate(ScreenState.MULTI_MODE)
 
     def request_rematch(self):
-        if self.session is None or self.session.mode != PlayMode.ONLINE:
+        if self.session is None:
+            return
+        if self.session.mode != PlayMode.ONLINE:
+            if self.session.is_tmp() or self.session.dirty():
+                self._ask_save(lambda: self._start_local_rematch(),
+                               title="Save before rematch?", cancel=True)
+            else:
+                self._start_local_rematch()
             return
         if self.peer.state != UdpPeer.STATE_CONNECTED:
             return
@@ -117,8 +124,31 @@ class GameFlow:
         elif self.game is not None:
             self.game.set_rematch_waiting(True)
 
+    def _start_local_rematch(self):
+        self.new_game(self.session.mode)
+
     def send_chat(self, text):
         return self.peer.send_chat(text)
+
+    def offer_draw(self):
+        if (self.session is None or self.session.mode != PlayMode.ONLINE
+                or self.game is None or self.game.board.is_over):
+            return
+        if self.peer.draw_offer_remote:
+            self.answer_draw(True)
+        elif self.peer.offer_draw():
+            self.game.set_draw_message("Draw offer sent")
+            self.game._sync_mode_widgets()
+
+    def answer_draw(self, accept):
+        self.close_dialog()
+        if not self.peer.answer_draw(accept):
+            return
+        if accept:
+            self.game.finish_draw()
+        else:
+            self.game.set_draw_message("Draw offer declined")
+            self.game._sync_mode_widgets()
 
     def _start_online_game(self, peer_name, local_piece):
         if self.session is not None:
@@ -160,6 +190,23 @@ class GameFlow:
         elif kind == "rematch_start":
             _, local_piece = event
             self._start_online_game(self.peer.peer_name, local_piece)
+        elif kind == "draw_offer":
+            if self.game is None or self.game.board.is_over:
+                self.peer.answer_draw(False)
+            elif self.peer.draw_offer_local:
+                self.answer_draw(True)
+            else:
+                self.open_dialog(Dialog(
+                    f"{self.peer.peer_name} offers a draw",
+                    [("Accept", lambda: self.answer_draw(True)),
+                     ("Decline", lambda: self.answer_draw(False))],
+                ))
+        elif kind == "draw_reply":
+            if event[1]:
+                self.game.finish_draw()
+            else:
+                self.game.set_draw_message("Draw offer declined")
+                self.game._sync_mode_widgets()
         elif kind == "error":
             if self.online is not None:
                 self.online.set_error(event[1])
@@ -308,15 +355,18 @@ class GameFlow:
         else:
             self._finish_leave(complete)
 
-    def _ask_save(self, complete):
+    def _ask_save(self, complete, title="Save before leaving?", cancel=False):
+        actions = [
+            ("Save", lambda: self._save_and_leave(complete)),
+            ("Save As", lambda: self._save_as(complete)),
+            ("Discard", lambda: self._leave_without_saving(complete)),
+        ]
+        if cancel:
+            actions.append(("Cancel", self.close_dialog))
         self.open_dialog(
             Dialog(
-                "Save before leaving?",
-                [
-                    ("Save", lambda: self._save_and_leave(complete)),
-                    ("Save As", lambda: self._save_as(complete)),
-                    ("Discard", lambda: self._leave_without_saving(complete)),
-                ],
+                title,
+                actions,
             )
         )
 

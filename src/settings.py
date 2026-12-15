@@ -50,6 +50,7 @@ BOARD_COLS = 15
 
 # Gameplay
 WIN_LENGTH = 5
+HINT_LIMIT = 3
 PIECE_X_IMAGE = "x_red.png"
 PIECE_O_IMAGE = "o_blue.png"
 

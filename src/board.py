@@ -39,6 +39,7 @@ class Board(pygame.sprite.Sprite):
             "win": self._load_image("board", "cell_win.png"),
         }
         self._hover = None
+        self.hint_cell = None
         self.interactive = True
         self.image = self._base_image.copy()
         self.rect = self.image.get_rect()
@@ -79,6 +80,7 @@ class Board(pygame.sprite.Sprite):
         self.last_move = None
         self.win_cells = []
         self._hover = None
+        self.hint_cell = None
         self._redraw()
 
     def cell_at(self, pos):
@@ -91,6 +93,14 @@ class Board(pygame.sprite.Sprite):
             return (row, col)
         return None
 
+    def show_hint(self, cell):
+        if (cell is None or self.is_over or not self._inside(*cell)
+                or self.grid[cell[0]][cell[1]] != self.EMPTY):
+            return False
+        self.hint_cell = cell
+        self._redraw()
+        return True
+
     def place(self, row, col):
         if self.is_over or not self._inside(row, col):
             return False
@@ -100,6 +110,7 @@ class Board(pygame.sprite.Sprite):
         self.grid[row][col] = player
         self.moves.append((row, col, player))
         self.last_move = (row, col)
+        self.hint_cell = None
         self._update_status(row, col, player)
         if not self.is_over:
             self.current_player = self._other(player)
@@ -197,6 +208,8 @@ class Board(pygame.sprite.Sprite):
             image.blit(
                 self._tile_images["last"], self._cell_topleft(*self.last_move)
             )
+        if self.hint_cell is not None and not self.is_over:
+            image.blit(self._tile_images["hover"], self._cell_topleft(*self.hint_cell))
         for row, col in self.win_cells:
             image.blit(self._tile_images["win"], self._cell_topleft(row, col))
         for row in range(self.rows):

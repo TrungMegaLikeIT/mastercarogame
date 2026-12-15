@@ -111,7 +111,10 @@ class App:
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             if self.dialog is not None:
-                self.close_dialog()
+                if self.flow.peer.draw_offer_remote:
+                    self.flow.answer_draw(False)
+                else:
+                    self.close_dialog()
             elif self.in_game():
                 self.flow.request_quit()
             else:
@@ -131,7 +134,10 @@ class App:
             return
         if self.dialog is not None:
             if event.key == pygame.K_ESCAPE:
-                self.close_dialog()
+                if self.flow.peer.draw_offer_remote:
+                    self.flow.answer_draw(False)
+                else:
+                    self.close_dialog()
             else:
                 self.dialog.handle_event(event)
             return

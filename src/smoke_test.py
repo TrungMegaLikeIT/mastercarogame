@@ -55,7 +55,9 @@ def main():
     store = SaveStore(save_dir)
     class TestOpponent:
         def choose_move(self, board):
-            return (0, 0)
+            return next((row, col) for row in range(board.rows)
+                        for col in range(board.cols)
+                        if board.grid[row][col] == Board.EMPTY)
 
     app = App(store=store, opponent=TestOpponent())
     app.step()
@@ -477,6 +479,17 @@ def main():
     click(app, cell_pos(game.board, 7, 7))
     assert game.board.moves == [(7, 7, Board.PLAYER_X), (0, 0, Board.PLAYER_O)]
     assert game.status_label.text == "Your turn (X)"
+    assert game.hint_button in game.sprites
+    assert game.hint_button.text == "Hint (3)"
+    before_hint = list(game.board.moves)
+    for remaining in (2, 1, 0):
+        click(app, game.hint_button.rect.center)
+        assert game.board.hint_cell == (0, 1)
+        assert game.board.moves == before_hint
+        assert game.hint_button.text == f"Hint ({remaining})"
+    assert not game.hint_button.enabled
+    click(app, game.hint_button.rect.center)
+    assert app.flow.session.hints_used == settings.HINT_LIMIT
     app.flow.session.save_as("solo")
     assert store.load("solo")["mode"] == PlayMode.HVS_AI
     assert "solo" not in {save["name"] for save in store.list_saves(PlayMode.OFFLINE)}
@@ -489,6 +502,8 @@ def main():
     assert app.state == ScreenState.GAME
     assert app.flow.session.mode == PlayMode.HVS_AI
     assert len(game.board.moves) == 2
+    assert app.flow.session.hints_used == settings.HINT_LIMIT
+    assert game.hint_button.text == "Hint (0)"
 
     assert store.load("quit save")["mode"] == PlayMode.OFFLINE
     store.save("legacy solo", {**game.board.to_state(), "mode": "single_player"})
@@ -503,6 +518,36 @@ def main():
     assert app.flow.session.mode == PlayMode.HVS_AI
     app.flow.session.save()
     assert store.load("legacy solo")["mode"] == PlayMode.HVS_AI
+
+    # Local rematches preserve the mode and offer to save an unfinished round.
+    app.step()
+    assert game.rematch_button in game.sprites
+    click(app, game.rematch_button.rect.center)
+    assert app.dialog is None  # Clean saved game needs no prompt.
+    assert app.flow.session.mode == PlayMode.HVS_AI
+    assert game.board.moves == []
+    click(app, cell_pos(game.board, 7, 7))
+    previous_moves = list(game.board.moves)
+    click(app, game.rematch_button.rect.center)
+    assert app.dialog.title == "Save before rematch?"
+    click(app, dialog_button("Cancel").rect.center)
+    assert game.board.moves == previous_moves
+    click(app, game.rematch_button.rect.center)
+    click(app, dialog_button("Discard").rect.center)
+    assert game.board.moves == []
+    assert app.flow.session.mode == PlayMode.HVS_AI
+    app.flow.new_game(PlayMode.OFFLINE)
+    app.step()
+    click(app, cell_pos(game.board, 7, 7))
+    click(app, game.rematch_button.rect.center)
+    assert app.dialog.title == "Save before rematch?"
+    click(app, dialog_button("Save").rect.center)
+    assert app.dialog.title == "Save As"
+    app.dialog.widgets[0].set_text("rematch round")
+    click(app, dialog_button("OK").rect.center)
+    assert store.exists("rematch round")
+    assert game.board.moves == []
+    assert app.flow.session.mode == PlayMode.OFFLINE
 
     # --- Online P2P (UDP) ---------------------------------------------
     assert parse_bind_port("") == settings.UDP_DEFAULT_PORT
@@ -726,6 +771,27 @@ def main():
     assert guest_game.status_label.text == "Peer turn (O)"
     assert host_game.chat.input.editable and guest_game.chat.input.editable
     assert guest_game.chat.lines[-1].endswith(": Hello!")
+
+    # Draw offers travel reliably; declining continues, accepting ends both boards.
+    assert host_game.draw_button in host_game.sprites
+    assert guest_game.draw_button in guest_game.sprites
+    click(host_app, host_game.draw_button.rect.center)
+    guest_app.step()
+    assert guest_app.dialog.title == f"{guest_app.flow.peer.peer_name} offers a draw"
+    click(guest_app, next(b for b in guest_app.dialog.buttons
+                          if b.text == "Decline").rect.center)
+    host_app.step()
+    assert not host_game.board.is_over and not guest_game.board.is_over
+    click(guest_app, guest_game.draw_button.rect.center)
+    host_app.step()
+    assert host_app.dialog.title == f"{host_app.flow.peer.peer_name} offers a draw"
+    click(host_app, next(b for b in host_app.dialog.buttons
+                         if b.text == "Accept").rect.center)
+    guest_app.step()
+    assert host_game.board.status == guest_game.board.status == Board.STATUS_DRAW
+    assert host_game.rematch_button in host_game.sprites
+    assert guest_game.rematch_button in guest_game.sprites
+    assert host_game.draw_button not in host_game.sprites
 
     # Guest leaves -> host is notified of disconnection.
     click(guest_app, guest_game.home_button.rect.center)

@@ -17,6 +17,7 @@ class GameSession:
         self.file_name = None
         self.saved_state = None
         self.last_autosave = 0.0
+        self.hints_used = 0
 
     def start_new(self, mode=PlayMode.OFFLINE):
         self.store.delete_tmp()
@@ -25,11 +26,13 @@ class GameSession:
         self.file_name = None
         self.saved_state = None
         self.last_autosave = 0.0
+        self.hints_used = 0
 
     def load(self, name):
         state = self.store.load(name)
         self.mode = PlayMode.from_save(state)
         self.board.load_state(state)
+        self.hints_used = state.get("hints_used", 0)
         self.file_name = name
         self.file_path = self.store.path(name)
         self.saved_state = self._state()
@@ -40,7 +43,8 @@ class GameSession:
         return bool(self.board.moves)
 
     def _state(self):
-        return {**self.board.to_state(), "mode": self.mode.value}
+        return {**self.board.to_state(), "mode": self.mode.value,
+                "hints_used": self.hints_used}
 
     def is_tmp(self):
         return bool(self.file_path) and self.file_path.endswith(".tmp")

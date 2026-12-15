@@ -101,6 +101,8 @@ class UdpPeer:
         self.round_id = 0
         self.rematch_local = False
         self.rematch_remote = False
+        self.draw_offer_local = False
+        self.draw_offer_remote = False
         self.pending = {}
         self.recv_buffer = {}
         self.connect_started_at = 0.0
@@ -189,6 +191,8 @@ class UdpPeer:
         self.round_id = 0
         self.rematch_local = False
         self.rematch_remote = False
+        self.draw_offer_local = False
+        self.draw_offer_remote = False
         self.pending.clear()
         self.recv_buffer.clear()
         self.connect_started_at = 0.0
@@ -232,6 +236,21 @@ class UdpPeer:
                 now=now,
             )
         return self.rematch_local and self.rematch_remote
+
+    def offer_draw(self):
+        if self.state != self.STATE_CONNECTED or self.draw_offer_local:
+            return False
+        self.draw_offer_local = True
+        self._send_reliable({"type": "DRAW_OFFER", "round": self.round_id})
+        return True
+
+    def answer_draw(self, accept):
+        if self.state != self.STATE_CONNECTED or not self.draw_offer_remote:
+            return False
+        self.draw_offer_remote = False
+        self._send_reliable({"type": "DRAW_REPLY", "round": self.round_id,
+                             "accept": bool(accept)})
+        return True
 
     def _send_hello(self):
         self._send(
@@ -400,7 +419,7 @@ class UdpPeer:
             self.close(notify=False)
             events.append(("disconnected", "Opponent left the game"))
             return
-        if kind in ("MOVE", "REMATCH_REQ", "CHAT"):
+        if kind in ("MOVE", "REMATCH_REQ", "CHAT", "DRAW_OFFER", "DRAW_REPLY"):
             self._handle_reliable(packet, events)
 
     def _handle_reliable(self, packet, events):
@@ -441,6 +460,15 @@ class UdpPeer:
             text = self._chat_text(packet.get("text"))
             if text:
                 events.append(("chat", text))
+        elif kind == "DRAW_OFFER":
+            if packet.get("round") == self.round_id:
+                self.draw_offer_remote = True
+                events.append(("draw_offer",))
+        elif kind == "DRAW_REPLY":
+            if (packet.get("round") == self.round_id and self.draw_offer_local
+                    and type(packet.get("accept")) is bool):
+                self.draw_offer_local = False
+                events.append(("draw_reply", packet["accept"]))
 
     def complete_rematch_if_ready(self):
         """Advance round state when both local and remote requested rematch."""
@@ -454,6 +482,8 @@ class UdpPeer:
         self.round_id += 1
         self.rematch_local = False
         self.rematch_remote = False
+        self.draw_offer_local = False
+        self.draw_offer_remote = False
         self.local_piece = (
             self.GUEST_PIECE if self.local_piece == self.HOST_PIECE else self.HOST_PIECE
         )

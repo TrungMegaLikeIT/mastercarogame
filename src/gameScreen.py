@@ -49,6 +49,16 @@ class GameScreen(Screen):
             color="green",
             font_size=settings.SMALL_FONT_SIZE,
         )
+        self.hint_button = Button(
+            "Hint", self.request_hint, width=settings.REMATCH_BUTTON_WIDTH,
+            height=settings.REMATCH_BUTTON_HEIGHT, color="blue",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
+        self.draw_button = Button(
+            "Offer Draw", flow.offer_draw, width=settings.REMATCH_BUTTON_WIDTH,
+            height=settings.REMATCH_BUTTON_HEIGHT, color="blue",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
         self.home_button = Button("Home", flow.request_home, color="blue")
         self.settings_button = Button("Settings", flow.open_settings, color="grey")
         self.sprites.add(
@@ -71,6 +81,26 @@ class GameScreen(Screen):
     def new_game(self):
         self.board.reset()
         self.after_move(self.board)
+
+    def request_hint(self):
+        session = self.flow.session
+        if (session is None or session.mode != PlayMode.HVS_AI
+                or self.board.is_over or self._is_opponent_turn()
+                or session.hints_used >= settings.HINT_LIMIT
+                or self.opponent is None):
+            return
+        move = self.opponent.choose_move(self.board)
+        if not self.board.show_hint(move):
+            return
+        session.hints_used += 1
+        self._sync_hint_button()
+
+    def _sync_hint_button(self):
+        session = self.flow.session
+        remaining = settings.HINT_LIMIT - session.hints_used
+        self.hint_button.set_text(f"Hint ({remaining})")
+        self.hint_button.set_enabled(remaining > 0 and not self.board.is_over
+                                     and not self._is_opponent_turn())
 
     def _set_peer_text(self, text):
         font = self.peer_label.font
@@ -102,6 +132,15 @@ class GameScreen(Screen):
     def set_peer_rematch(self):
         self._set_peer_text(f"{self.peer_name} wants rematch!")
 
+    def set_draw_message(self, text):
+        self._set_peer_text(text)
+
+    def finish_draw(self):
+        self.board.status = Board.STATUS_DRAW
+        self.board._redraw()
+        self.status_label.set_text(self._status_text())
+        self._sync_mode_widgets()
+
     def set_peer_disconnected(self, reason=""):
         self.peer_connected = False
         self.chat.set_connected(False)
@@ -132,6 +171,7 @@ class GameScreen(Screen):
     def _sync_mode_widgets(self):
         if self._is_online():
             self.sprites.remove(self.save_button, self.save_as_button)
+            self.sprites.remove(self.hint_button)
             if self.chat not in self.sprites:
                 self.sprites.add(self.chat)
                 self._laid_out_size = None
@@ -139,9 +179,20 @@ class GameScreen(Screen):
                 self.sprites.add(self.rematch_button)
             else:
                 self.sprites.remove(self.rematch_button)
+            if not self.board.is_over and self.peer_connected:
+                self.sprites.add(self.draw_button)
+                self.draw_button.set_enabled(not self.flow.peer.draw_offer_local)
+            else:
+                self.sprites.remove(self.draw_button)
         else:
             self.sprites.add(self.save_button, self.save_as_button)
-            self.sprites.remove(self.rematch_button)
+            self.sprites.add(self.rematch_button)
+            self.sprites.remove(self.draw_button)
+            if self.flow.session is not None and self.flow.session.mode == PlayMode.HVS_AI:
+                self.sprites.add(self.hint_button)
+                self._sync_hint_button()
+            else:
+                self.sprites.remove(self.hint_button)
             if self.chat in self.sprites:
                 self.sprites.remove(self.chat)
                 self._laid_out_size = None
@@ -158,6 +209,7 @@ class GameScreen(Screen):
         if self.flow.session.mode == PlayMode.ONLINE:
             return (
                 not self.peer_connected
+                or self.flow.peer.draw_offer_local
                 or self.board.current_player != self.local_player
             )
         return False
@@ -171,13 +223,17 @@ class GameScreen(Screen):
             self.chat.handle_event(event)
             if self.rematch_button in self.sprites:
                 buttons.append(self.rematch_button)
+            if self.draw_button in self.sprites:
+                buttons.append(self.draw_button)
         else:
-            buttons.extend((self.save_button, self.save_as_button))
+            buttons.extend((self.save_button, self.save_as_button, self.rematch_button,
+                            self.hint_button))
         for button in buttons:
             button.handle_event(event)
 
     def update(self):
-        self.board.interactive = not self._is_opponent_turn()
+        self.board.interactive = (not self._is_opponent_turn()
+                                  and not self.flow.peer.draw_offer_local)
         super().update()
 
     def play_opponent_turn(self):
@@ -253,6 +309,13 @@ class GameScreen(Screen):
         self.rematch_button.rect.topleft = (
             self.status_label.rect.left,
             self.peer_label.rect.bottom + 20,
+        )
+        self.hint_button.rect.topleft = (
+            self.rematch_button.rect.left,
+            self.rematch_button.rect.bottom + settings.BUTTON_GAP,
+        )
+        self.draw_button.rect.midtop = (
+            self.chat.rect.centerx, self.chat.rect.bottom + settings.CHAT_GAP,
         )
         if self._is_online():
             self.status_label.rect.midleft = (
