@@ -3,12 +3,14 @@ from screen import Screen
 from Button import Button
 from board import Board
 from label import Label
+from states import PlayMode
 
 
 class GameScreen(Screen):
-    def __init__(self, flow):
+    def __init__(self, flow, opponent=None):
         super().__init__()
         self.flow = flow
+        self.opponent = opponent
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
         self.rule_label = Label("", font_size=settings.RULE_FONT_SIZE, unicode=True)
@@ -51,7 +53,49 @@ class GameScreen(Screen):
         self.rule_label.set_text(board.rule.board_label)
         self.flow.after_move(board)
 
+    def _is_opponent_turn(self):
+        session = self.flow.session
+        return (
+            session is not None
+            and session.mode == PlayMode.COMPUTER
+            and self.board.current_player == Board.PLAYER_O
+            and not self.board.is_over
+        )
+
+    def handle_event(self, event):
+        if not self._is_opponent_turn():
+            super().handle_event(event)
+            return
+        for button in (
+            self.save_button,
+            self.save_as_button,
+            self.home_button,
+            self.settings_button,
+        ):
+            button.handle_event(event)
+
+    def play_opponent_turn(self):
+        if not self._is_opponent_turn():
+            return
+        if self.opponent is None:
+            from modelPlayer import ModelPlayer
+            self.opponent = ModelPlayer()
+        move = self.opponent.choose_move(self.board)
+        if move is not None:
+            self.board.place(*move)
+
     def _status_text(self):
+        session = self.flow.session
+        if session is not None and session.mode == PlayMode.COMPUTER:
+            if self.board.status == Board.STATUS_X_WINS:
+                return "You win!"
+            if self.board.status == Board.STATUS_O_WINS:
+                return "AI wins!"
+            if self.board.is_over:
+                return "Draw"
+            if self.board.current_player == Board.PLAYER_X:
+                return "Your turn (X)"
+            return "AI turn (O)"
         if self.board.status == Board.STATUS_X_WINS:
             return "X wins!"
         if self.board.status == Board.STATUS_O_WINS:

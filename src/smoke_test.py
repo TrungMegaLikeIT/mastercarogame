@@ -19,7 +19,24 @@ from fileListView import FileListView
 from gameRule import DEFAULT_RULE, RULES, VietnamRule
 from ruleChooser import RuleChooser
 from saveStore import SaveStore
-from states import ScreenState
+from states import PlayMode, ScreenState
+
+
+class FakeOpponent:
+    """Deterministic opponent for the headless smoke test."""
+
+    def __init__(self):
+        self.calls = 0
+        self.players = []
+
+    def choose_move(self, board):
+        self.calls += 1
+        self.players.append(board.current_player)
+        for row in range(board.rows - 1, -1, -1):
+            for col in range(board.cols - 1, -1, -1):
+                if board.grid[row][col] == Board.EMPTY:
+                    return (row, col)
+        return None
 
 
 def click(app, pos):
@@ -57,14 +74,23 @@ def choose_rule(app, index):
     click(app, (chooser.rect.x + option.centerx, chooser.rect.y + option.centery))
 
 
-def start_new_game(app, index=0):
-    """Mở hộp thoại chọn luật rồi chọn luật thứ `index`."""
-    if app.state == ScreenState.START:
-        start = app.screens[ScreenState.START]
-        click(app, start.new_game_button.rect.center)
-    else:
-        app.flow.choose_rule()
-        app.step()
+def start_new_game(app, index=0, mode=PlayMode.SELF_PLAY):
+    """New Game -> chọn chế độ -> chọn luật thứ `index` -> game screen."""
+    if app.state != ScreenState.MODE:
+        if app.state == ScreenState.START:
+            start = app.screens[ScreenState.START]
+            click(app, start.new_game_button.rect.center)
+        else:
+            app.flow.choose_mode()
+            app.step()
+    assert app.state == ScreenState.MODE
+    mode_screen = app.screens[ScreenState.MODE]
+    button = (
+        mode_screen.computer_button
+        if mode == PlayMode.COMPUTER
+        else mode_screen.self_play_button
+    )
+    click(app, button.rect.center)
     assert app.dialog is not None
     assert app.dialog.title == "Choose a rule"
     choose_rule(app, index)
@@ -88,7 +114,8 @@ def main():
 
     save_dir = os.path.join(directory, "saves")
     store = SaveStore(save_dir)
-    app = App(store=store)
+    fake = FakeOpponent()
+    app = App(store=store, opponent=fake)
     app.step()
     assert app.state == ScreenState.START
     start = app.screens[ScreenState.START]
@@ -127,28 +154,44 @@ def main():
     click(app, screen_settings.start_button.rect.center)
     assert app.state == ScreenState.START
 
-    # New Game -> chọn luật -> game screen.
+    # New Game -> màn hình chọn chế độ -> chọn luật -> game screen.
     click(app, start.new_game_button.rect.center)
+    assert app.state == ScreenState.MODE
+    mode_screen = app.screens[ScreenState.MODE]
+    assert [button.text for button in mode_screen.buttons] == [
+        "Computer",
+        "Tự chơi",
+        "Back",
+    ]
+    # Esc ở màn hình chế độ quay lại màn hình start.
+    press(pygame.K_ESCAPE)
+    app.step()
     assert app.state == ScreenState.START
+    # Chọn chế độ -> hộp thoại chọn luật -> Cancel/Esc ở lại màn hình chế độ.
+    click(app, start.new_game_button.rect.center)
+    click(app, mode_screen.self_play_button.rect.center)
+    assert app.state == ScreenState.MODE
     assert app.dialog.title == "Choose a rule"
     chooser = app.dialog.widgets[0]
     assert isinstance(chooser, RuleChooser)
     assert [rule.label for rule in chooser.rules] == ["Normal", "Vietnamese"]
     assert chooser.rules == list(RULES)
-    # Esc đóng hộp thoại và ở lại màn hình start.
     press(pygame.K_ESCAPE)
     app.step()
     assert app.dialog is None
-    assert app.state == ScreenState.START
-    # Cancel giữ người chơi ở màn hình start.
-    click(app, start.new_game_button.rect.center)
+    assert app.state == ScreenState.MODE
+    click(app, mode_screen.self_play_button.rect.center)
     assert app.dialog.title == "Choose a rule"
     click(app, dialog_button(app, "Cancel").rect.center)
     assert app.dialog is None
+    assert app.state == ScreenState.MODE
+    # Back quay lại start; chọn chế độ và chọn luật thông thường thì vào game.
+    click(app, mode_screen.back_button.rect.center)
     assert app.state == ScreenState.START
-    # Chọn luật thông thường thì vào màn hình game.
     start_new_game(app, 0)
     game = app.screens[ScreenState.GAME]
+    assert app.flow.session.mode == PlayMode.SELF_PLAY
+    assert fake.calls == 0
     assert game.board.rule.key == "normal"
     assert game.rule_label.text == DEFAULT_RULE.board_label
     app.step()
@@ -584,6 +627,39 @@ def main():
     press(pygame.K_F11)
     app.step()
     assert settings.FULLSCREEN is False
+
+    # --- Computer mode: người chơi (X) luôn đi trước, AI (O) trả lời. ---
+    start_new_game(app, 0, mode=PlayMode.COMPUTER)
+    assert app.flow.session.mode == PlayMode.COMPUTER
+    assert game.board.moves == []
+    assert game.status_label.text == "Your turn (X)"
+    app.step()
+    assert game.board.moves == []
+    assert fake.calls == 0
+    click(app, cell_pos(game.board, 7, 7))
+    assert game.board.moves[0] == (7, 7, Board.PLAYER_X)
+    assert game.board.moves[1][2] == Board.PLAYER_O
+    assert fake.players == [Board.PLAYER_O]
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.status_label.text == "Your turn (X)"
+    assert fake.calls == 1
+    # Ván computer lưu chế độ chơi; mở lại vẫn biết là chơi với AI.
+    app.flow.session.save_as("ai game")
+    with open(os.path.join(save_dir, "ai game.data"), encoding="utf-8") as handle:
+        saved_ai = json.load(handle)
+    assert saved_ai["mode"] == "computer"
+    app.flow.continue_game("ai game")
+    assert app.flow.session.mode == PlayMode.COMPUTER
+    assert game.board.rule.key == "normal"
+    # Người chơi X thắng trong chế độ computer.
+    game.flow.new_game(mode=PlayMode.COMPUTER)
+    app.step()
+    for col in range(settings.WIN_LENGTH):
+        click(app, cell_pos(game.board, 0, col))
+        if col < settings.WIN_LENGTH - 1:
+            assert game.board.moves[-1][2] == Board.PLAYER_O
+    assert game.board.status == Board.STATUS_X_WINS
+    assert game.status_label.text == "You win!"
 
     pygame.quit()
     print("smoke_test: all checks passed")

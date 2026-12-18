@@ -5,7 +5,7 @@ from gameRule import DEFAULT_RULE
 from ruleChooser import RuleChooser
 from saveStore import SaveStore, sanitize
 from session import GameSession
-from states import ScreenState
+from states import PlayMode, ScreenState
 from TextBox import TextBox
 import settings
 
@@ -27,9 +27,18 @@ class GameFlow:
         self.session = GameSession(game.board, self.store)
 
     # -- starting / continuing -------------------------------------------
-    def choose_rule(self):
-        """Hộp thoại chọn luật chơi; nút New Game gọi hàm này."""
-        chooser = RuleChooser(on_choose=self._start_with_rule)
+    def choose_mode(self):
+        """New Game opens the mode screen (computer or self-play)."""
+        self.navigate(ScreenState.MODE)
+
+    def back_to_start(self):
+        self.navigate(ScreenState.START)
+
+    def choose_rule(self, mode=PlayMode.SELF_PLAY):
+        """Hộp thoại chọn luật chơi sau khi đã chọn chế độ chơi."""
+        chooser = RuleChooser(
+            on_choose=lambda rule: self._start_with_rule(rule, mode)
+        )
         self.open_dialog(
             Dialog(
                 "Choose a rule",
@@ -39,13 +48,14 @@ class GameFlow:
             )
         )
 
-    def _start_with_rule(self, rule):
+    def _start_with_rule(self, rule, mode=PlayMode.SELF_PLAY):
         self.close_dialog()
-        self.new_game(rule)
+        self.new_game(rule, mode)
 
-    def new_game(self, rule=None):
+    def new_game(self, rule=None, mode=None):
+        mode = mode or PlayMode.SELF_PLAY
         if self.session is not None:
-            self.session.start_new()
+            self.session.start_new(mode)
         if self.game is not None:
             self.game.new_game(rule or DEFAULT_RULE)
         self.navigate(ScreenState.GAME)

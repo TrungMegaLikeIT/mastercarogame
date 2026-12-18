@@ -29,7 +29,9 @@ classDiagram
         +store: SaveStore
         +session: GameSession
         +game: GameScreen
-        +new_game()
+        +choose_mode()
+        +choose_rule(mode)
+        +new_game(rule, mode)
         +after_move(board)
         +save()
         +save_as()
@@ -48,7 +50,8 @@ classDiagram
         +file_path: str|None
         +file_name: str|None
         +saved_state: dict|None
-        +start_new()
+        +mode: PlayMode
+        +start_new(mode)
         +load(name)
         +has_content() bool
         +dirty() bool
@@ -98,20 +101,43 @@ classDiagram
         +status
         +last_move
         +win_cells
+        +rule: WinRule
         +place(row, col) bool
         +cell_at(pos)
         +reset()
+        +set_rule(rule)
         +to_state() dict
         +load_state(state)
     }
 
     class GameScreen {
         +board: Board
+        +opponent: ModelPlayer|None
         +status_label: Label
+        +rule_label: Label
         +save_button: Button
         +save_as_button: Button
-        +new_game()
+        +new_game(rule)
         +after_move(board)
+        +play_opponent_turn()
+    }
+
+    class ModelPlayer {
+        +board_size: int
+        +policy: MovePolicy
+        +choose_move(board) tuple|None
+    }
+
+    class ModeScreen {
+        +computer_button: Button
+        +self_play_button: Button
+        +back_button: Button
+    }
+
+    class PlayMode {
+        <<enumeration>>
+        COMPUTER
+        SELF_PLAY
     }
 
     class FileListView {
@@ -123,15 +149,18 @@ classDiagram
     }
 
     App --> GameFlow : điều phối
-    App --> Screen : chứa 3 màn hình
+    App --> Screen : chứa 4 màn hình
     App --> Dialog : overlay
     GameFlow --> GameSession : sở hữu
     GameFlow --> SaveStore : sở hữu
     GameSession --> Board : liên kết
+    GameSession --> PlayMode : mode
     GameSession --> SaveStore : đọc/ghi
     Dialog --> FileListView : widget
     GameScreen --> Board : chứa
+    GameScreen --> ModelPlayer : đối thủ AI (lazy)
     StartScreen --|> Screen
+    ModeScreen --|> Screen
     SettingScreen --|> Screen
     GameScreen --|> Screen
     Dialog --|> Screen
@@ -204,12 +233,21 @@ flowchart TD
 stateDiagram-v2
     [*] --> START
 
-    START --> RULE_DIALOG : New Game / flow.choose_rule()
+    START --> MODE : New Game / flow.choose_mode()
     START --> CONTINUE_DIALOG : Continue / flow.open_continue()
-    START --> SETTINGS : Settings
+    START --> MODE : New Game
+    MODE : Chọn chế độ Computer hoặc Tự chơi
+    MODE --> RULE_DIALOG : chọn chế độ
+    RULE_DIALOG : Dialog chọn luật chơi
 
-    RULE_DIALOG --> GAME : chọn luật / flow.new_game(rule)
-    RULE_DIALOG --> START : Cancel
+    START --> SETTINGS : Settings
+    START --> GAME : Continue (nạp file đã lưu)
+
+    MODE --> RULE_DIALOG : Computer / Tự chơi → flow.choose_rule(mode)
+    MODE --> START : Back / Esc / flow.back_to_start()
+
+    RULE_DIALOG --> GAME : chọn luật / flow.new_game(rule, mode)
+    RULE_DIALOG --> MODE : Cancel / Esc
     CONTINUE_DIALOG --> GAME : chọn 1 file / flow.continue_game(name)
     CONTINUE_DIALOG --> START : Close
 
@@ -245,6 +283,7 @@ sequenceDiagram
     autonumber
     actor U as Người chơi
     participant SS as StartScreen
+    participant MS as ModeScreen
     participant F as GameFlow
     participant D as Dialog
     participant C as RuleChooser
@@ -254,25 +293,32 @@ sequenceDiagram
     participant A as App
 
     U->>SS: bấm "New Game"
-    SS->>F: choose_rule()
+    SS->>F: choose_mode()
+    F->>A: navigate(MODE)
+    U->>MS: chọn "Computer" hoặc "Tự chơi"
+    MS->>F: choose_rule(mode)
     F->>D: Dialog("Choose a rule", [Cancel], widgets=[RuleChooser])
     U->>C: click 1 luật (normal / vietnam)
     C->>F: on_choose(rule)
     F->>D: close_dialog()
-    F->>S: start_new() (xoá session.tmp cũ)
+    F->>S: start_new(mode) (xoá session.tmp cũ)
     F->>G: new_game(rule)
     G->>B: set_rule(rule) + reset()
-    G->>G: after_move(board) → status_label = "Turn: X"<br/>rule_label = board.rule.board_label
+    G->>G: after_move(board) → status_label<br/>rule_label = board.rule.board_label
     G->>F: after_move(board)
     F->>S: ensure_tmp() (bàn trống → không tạo)
     F->>A: navigate(GAME)
 
-    U->>B: click ô (7,7)
+    U->>B: click ô (7,7) (X luôn đi trước)
     B->>B: place(7,7) → ghi moves, đổi lượt, vẽ lại
     B->>G: on_move(board)
-    G->>G: status_label = "Turn: O"
+    G->>G: status_label = "Your turn (X)" / "AI turn (O)"
     G->>F: after_move(board)
     F->>S: ensure_tmp() → tạo user_data/saves/session.tmp
+    opt Chế độ COMPUTER và đang là lượt O
+        A->>G: play_opponent_turn()
+        G->>G: opponent.choose_move(board) (ModelPlayer lazy)\n        G->>B: place(*move)
+    end
 ```
 
 ## 6. Đặt quân — luật thắng / hòa
@@ -332,8 +378,8 @@ sequenceDiagram
         U->>V: click 1 dòng
         V->>F: _open_save(name)
         F->>D: close_dialog()
-        F->>S: load(name) → board.load_state()
-        Note right of S: load_state đọc "rule" (thiếu/lạ → luật mặc định)
+        F->>S: load(name) → mode = PlayMode.from_save()<br/>board.load_state()
+        Note right of S: load_state đọc "rule" (thiếu/lạ → luật mặc định);<br/>file cũ thiếu "mode" → self_play
         F->>G: after_move(board) (cập nhật label)
         F->>F: navigate(GAME)
 
@@ -457,8 +503,10 @@ stateDiagram-v2
 
 | Hành động | Hàm vào | Hàm chính |
 |---|---|---|
-| Bấm New Game | `StartScreen` → `GameFlow.choose_rule` | `Dialog` + `RuleChooser` → `GameFlow.new_game(rule)` → `GameSession.start_new` → `GameScreen.new_game` → `Board.set_rule` + `Board.reset` |
+| Bấm New Game | `StartScreen` → `GameFlow.choose_mode` | `App.navigate(MODE)` → `ModeScreen` |
+| Chọn chế độ | `ModeScreen` → `GameFlow.choose_rule(mode)` | `Dialog` + `RuleChooser` → `GameFlow.new_game(rule, mode)` → `GameSession.start_new(mode)` → `GameScreen.new_game` → `Board.set_rule` + `Board.reset` |
 | Chọn luật | `RuleChooser` → `GameFlow._start_with_rule` | `Board.set_rule(rule)` → luật dùng để kiểm tra thắng |
+| Lượt AI | `App.step` → `GameScreen.play_opponent_turn` | `ModelPlayer.choose_move(board)` → `Board.place(*move)` (chỉ mode COMPUTER, O) |
 | Bấm Continue | `GameFlow.open_continue` | `SaveStore.list_saves` → `Dialog` + `FileListView` |
 | Chọn file | `FileListView` → `GameFlow._open_save` | `GameSession.load` → `Board.load_state` (khôi phục luật đã lưu) |
 | Đặt quân | `Board.handle_event` | `Board.place` → `GameScreen.after_move` → `GameSession.ensure_tmp` |

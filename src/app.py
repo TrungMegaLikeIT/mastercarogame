@@ -1,8 +1,9 @@
 import pygame
 
 import settings
-from states import ScreenState
+from states import PlayMode, ScreenState
 from startScreen import StartScreen
+from modeScreen import ModeScreen
 from settingScreen import SettingScreen
 from gameScreen import GameScreen
 from flow import GameFlow
@@ -11,7 +12,7 @@ from flow import GameFlow
 class App:
     """Owns the window, the main loop, the screens and the modal dialog."""
 
-    def __init__(self, store=None):
+    def __init__(self, store=None, opponent=None):
         self.screen = self.create_screen()
         self.clock = pygame.time.Clock()
         self.flow = GameFlow(
@@ -20,8 +21,9 @@ class App:
         )
         self.screens = {
             ScreenState.START: StartScreen(self.flow),
+            ScreenState.MODE: ModeScreen(self.flow),
             ScreenState.SETTINGS: SettingScreen(self.flow),
-            ScreenState.GAME: GameScreen(self.flow),
+            ScreenState.GAME: GameScreen(self.flow, opponent=opponent),
         }
         self.state = ScreenState.START
         self.dialog = None
@@ -94,6 +96,8 @@ class App:
                 self.flow.request_home()
             elif self.state == ScreenState.SETTINGS:
                 self.navigate(ScreenState.START)
+            elif self.state == ScreenState.MODE:
+                self.flow.back_to_start()
             else:
                 self.quit_app()
             return
@@ -116,6 +120,8 @@ class App:
         if self.dialog is not None:
             self.dialog.layout(self.screen)
         current.update()
+        if self.running and self.state == ScreenState.GAME and self.dialog is None:
+            current.play_opponent_turn()
         if self.dialog is not None:
             self.dialog.update()
         current.render(self.screen)
