@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -660,6 +661,19 @@ def main():
             assert game.board.moves[-1][2] == Board.PLAYER_O
     assert game.board.status == Board.STATUS_X_WINS
     assert game.status_label.text == "You win!"
+
+    # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
+    from modelPlayer import ModelPlayer
+    src = Path(__file__).parent
+    caro = ModelPlayer(src / "caro_model.pth")
+    vn = ModelPlayer(src / "vncaromodel.pth")
+    assert (caro.rule, vn.rule) == ("freestyle", "caro-vn-overline-always-edge-blocked")
+    vn_board = Board()
+    vn_board.place(7, 7)  # X ở giữa
+    move = vn.choose_move(vn_board)
+    assert move is not None
+    assert vn_board.grid[move[0]][move[1]] == Board.EMPTY
+    assert vn_board.grid[7][7] == Board.PLAYER_X and vn_board.grid[move[0]][move[1]] == Board.EMPTY
 
     pygame.quit()
     print("smoke_test: all checks passed")

@@ -64,10 +64,14 @@ function specs, the 25 answered questions).
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `mode`, `dirty`, `ensure_tmp()`, save,
   autosave; every saved state includes `"mode"`.
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
-- `modelPlayer.py` — `ModelPlayer`: loads `caro_model.pth` (PyTorch), `choose_move(board)` returns the
-  model's best empty `(row, col)` for `board.current_player`. Loaded lazily by `GameScreen` on the
-  first AI turn unless `App(opponent=...)` injected one (smoke test injects `FakeOpponent`).
-- `caro_model.pth` — trained policy network checkpoint used by `ModelPlayer`.
+- `modelPlayer.py` — `ModelPlayer`: loads a PyTorch checkpoint (`caro_model.pth` freestyle or
+  `vncaromodel.pth` Vietnamese-rule), `choose_move(board)` returns the model's best empty `(row, col)`
+  for `board.current_player`. Loaded lazily by `GameScreen` on the first AI turn unless
+  `App(opponent=...)` injected one (smoke test injects `FakeOpponent`). `GameScreen` keeps one model
+  per rule (`_opponents`): `vietnam` → `vncaromodel.pth`, else `caro_model.pth`.
+- `caro_model.pth` — freestyle policy-network checkpoint (`format_version` 91, `rule` `freestyle`).
+- `vncaromodel.pth` — Vietnamese-rule policy-network checkpoint (`format_version` 91-vn-2, `rule`
+  `caro-vn-overline-always-edge-blocked`), tuned for the chặn 2 đầu rule; same arch as `caro_model.pth`.
 - `settings.py` — every tunable (display, UI, board, dialog, rule chooser, autosave).
 - `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
 - `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
@@ -89,9 +93,11 @@ function specs, the 25 answered questions).
   green winning tiles; status label right of the board (`Turn: X`, `X wins!`, `O wins!`, `Draw`;
   computer mode: `Your turn (X)`, `AI turn (O)`, `You win!`, `AI wins!`) plus a rule label underneath.
 - COMPUTER mode: after each human X move the AI (O) picks and places a move automatically; the board
-  ignores clicks during the AI turn. Save files store `"mode"` (`computer` / `self_play`); loading a
-  save restores the mode (old saves without `"mode"` default to self-play); in computer mode the AI
-  resumes if it is O's turn. SELF_PLAY never calls the opponent.
+  ignores clicks during the AI turn. The opponent model is chosen by rule: vietnam → `vncaromodel.pth`,
+  normal/other → `caro_model.pth` (cached per rule in `GameScreen._opponents`). Save files store
+  `"mode"` (`computer` / `self_play`); loading a save restores the mode (old saves without `"mode"`
+  default to self-play); in computer mode the AI resumes if it is O's turn. SELF_PLAY never calls the
+  opponent.
 - ≥ `WIN_LENGTH` (5) in a row wins and locks the board; a full board without a line is a draw.
 - Settings: from START one button "Back to Start" and an editable username box; from GAME also
   "Back to Game" and a read-only box. Same `SettingScreen` instance every time (`configure()` only).

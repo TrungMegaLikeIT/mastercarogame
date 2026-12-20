@@ -40,12 +40,15 @@ class MovePolicy(nn.Module):
 class ModelPlayer:
     def __init__(self, checkpoint_path=Path(__file__).with_name("caro_model.pth")):
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-        if (checkpoint["format_version"], checkpoint["encoding"], checkpoint["rule"]) != (
-            91, "own,enemy,empty", "freestyle"
-        ) or checkpoint["directional_adapters"] != 0:
+        if checkpoint["encoding"] != "own,enemy,empty" or checkpoint.get(
+            "directional_adapters", 0
+        ) != 0:
             raise ValueError("Unsupported Caro model checkpoint")
+        if checkpoint["rule"] not in ("freestyle", "caro-vn-overline-always-edge-blocked"):
+            raise ValueError("Unsupported Caro model rule: %r" % (checkpoint["rule"],))
 
         self.board_size = checkpoint["board_size"]
+        self.rule = checkpoint["rule"]
         self.policy = MovePolicy(checkpoint["channels"], checkpoint["blocks"])
         # The value head estimates the position. Only the policy scores moves.
         weights = {

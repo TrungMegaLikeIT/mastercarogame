@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import settings
 from screen import Screen
 from Button import Button
@@ -11,6 +13,7 @@ class GameScreen(Screen):
         super().__init__()
         self.flow = flow
         self.opponent = opponent
+        self._opponents = {}
         self.board = Board(on_move=self.after_move)
         self.status_label = Label()
         self.rule_label = Label("", font_size=settings.RULE_FONT_SIZE, unicode=True)
@@ -77,10 +80,17 @@ class GameScreen(Screen):
     def play_opponent_turn(self):
         if not self._is_opponent_turn():
             return
-        if self.opponent is None:
-            from modelPlayer import ModelPlayer
-            self.opponent = ModelPlayer()
-        move = self.opponent.choose_move(self.board)
+        opponent = self.opponent
+        if opponent is None:
+            key = self.board.rule.key
+            opponent = self._opponents.get(key)
+            if opponent is None:
+                from modelPlayer import ModelPlayer
+                name = "vncaromodel.pth" if key == "vietnam" else "caro_model.pth"
+                opponent = self._opponents[key] = ModelPlayer(
+                    Path(__file__).with_name(name)
+                )
+        move = opponent.choose_move(self.board)
         if move is not None:
             self.board.place(*move)
 
