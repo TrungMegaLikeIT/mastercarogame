@@ -29,6 +29,13 @@ def click(app, pos):
     app.step()
 
 
+def wait_until(app, condition, timeout=15):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "Timed out waiting for the game"
+        app.step()
+
+
 def cell_pos(board, row, col):
     size = board.cell_size
     return (
@@ -477,6 +484,8 @@ def main():
     click(app, hvs_ai_button.rect.center)
     click(app, single_new.rect.center)
     click(app, cell_pos(game.board, 7, 7))
+    assert game.board.moves == [(7, 7, Board.PLAYER_X)]
+    wait_until(app, lambda: len(game.board.moves) == 2)
     assert game.board.moves == [(7, 7, Board.PLAYER_X), (0, 0, Board.PLAYER_O)]
     assert game.status_label.text == "Your turn (X)"
     assert game.hint_button in game.sprites
@@ -484,6 +493,7 @@ def main():
     before_hint = list(game.board.moves)
     for remaining in (2, 1, 0):
         click(app, game.hint_button.rect.center)
+        wait_until(app, lambda: game.hint_button.text == f"Hint ({remaining})")
         assert game.board.hint_cell == (0, 1)
         assert game.board.moves == before_hint
         assert game.hint_button.text == f"Hint ({remaining})"
@@ -527,6 +537,7 @@ def main():
     assert app.flow.session.mode == PlayMode.HVS_AI
     assert game.board.moves == []
     click(app, cell_pos(game.board, 7, 7))
+    wait_until(app, lambda: len(game.board.moves) == 2)
     previous_moves = list(game.board.moves)
     click(app, game.rematch_button.rect.center)
     assert app.dialog.title == "Save before rematch?"
@@ -809,6 +820,7 @@ def main():
     assert host_app.dialog.title == "Opponent left the game"
     host_app.flow.peer.close(notify=False)
 
+    app.close()
     pygame.quit()
     print("smoke_test: all checks passed")
 

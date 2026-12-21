@@ -1,3 +1,5 @@
+import argparse
+
 import pygame
 import torch
 
@@ -5,9 +7,9 @@ from app import App
 from modelPlayer import ModelPlayer
 
 
-def main():
+def main(mode="hybrid"):
     torch.set_num_threads(1)
-    opponent = ModelPlayer()
+    opponent = ModelPlayer(mode=mode)
     pygame.init()
     pygame.font.init()
     try:
@@ -17,4 +19,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Play Caro")
+    parser.add_argument("--ai", choices=ModelPlayer.MODES, default="hybrid")
+    main(parser.parse_args().ai)

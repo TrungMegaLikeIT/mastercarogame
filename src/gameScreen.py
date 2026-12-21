@@ -1,3 +1,7 @@
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+import logging
+
 import settings
 from screen import Screen
 from Button import Button
@@ -7,11 +11,37 @@ from label import Label
 from states import PlayMode
 
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class InferenceBoard:
+    rows: int
+    cols: int
+    grid: tuple
+    moves: tuple
+    current_player: int
+    is_over: bool
+    history_id: object
+
+
+@dataclass(frozen=True)
+class InferenceRequest:
+    future: Future
+    position: tuple
+    hint: bool
+
+
 class GameScreen(Screen):
     def __init__(self, flow, opponent=None):
         super().__init__()
         self.flow = flow
         self.opponent = opponent
+        self._worker = ThreadPoolExecutor(max_workers=1) if opponent is not None else None
+        self._inference = None
+        self._history_id = object()
+        self._move_list = None
+        self._failed_turn = None
         self.local_player = Board.PLAYER_X
         self.peer_name = ""
         self.peer_connected = True
@@ -87,19 +117,17 @@ class GameScreen(Screen):
         if (session is None or session.mode != PlayMode.HVS_AI
                 or self.board.is_over or self._is_opponent_turn()
                 or session.hints_used >= settings.HINT_LIMIT
-                or self.opponent is None):
+                or self._worker is None or self._inference is not None):
             return
-        move = self.opponent.choose_move(self.board)
-        if not self.board.show_hint(move):
-            return
-        session.hints_used += 1
-        self._sync_hint_button()
+        self._submit_inference(hint=True)
 
     def _sync_hint_button(self):
         session = self.flow.session
         remaining = settings.HINT_LIMIT - session.hints_used
         self.hint_button.set_text(f"Hint ({remaining})")
-        self.hint_button.set_enabled(remaining > 0 and not self.board.is_over
+        self.hint_button.set_enabled(self._worker is not None
+                                     and self._inference is None
+                                     and remaining > 0 and not self.board.is_over
                                      and not self._is_opponent_turn())
 
     def _set_peer_text(self, text):
@@ -236,16 +264,74 @@ class GameScreen(Screen):
                                   and not self.flow.peer.draw_offer_local)
         super().update()
 
-    def play_opponent_turn(self):
+    def _inference_position(self):
+        if self.board.moves is not self._move_list:
+            self._move_list = self.board.moves
+            self._history_id = object()
+        return self._history_id, len(self.board.moves), self.board.current_player
+
+    def _submit_inference(self, *, hint):
+        position = self._inference_position()
+        board = self.board
+        snapshot = InferenceBoard(
+            board.rows, board.cols, tuple(map(tuple, board.grid)), tuple(board.moves),
+            board.current_player, board.is_over, self._history_id,
+        )
+        future = self._worker.submit(self.opponent.choose_move, snapshot)
+        self._inference = InferenceRequest(future, position, hint)
+        self._sync_hint_button()
+
+    def cancel_inference(self):
+        self._history_id = object()
+        self._failed_turn = None
+        if self._inference is not None:
+            self._inference.future.cancel()
+
+    def close(self):
+        self.cancel_inference()
+        if self._worker is not None:
+            self._worker.shutdown(wait=False, cancel_futures=True)
+            self._worker = None
+
+    def advance_inference(self):
+        """Collect completed work or start the AI turn after the frame is visible."""
+        request = self._inference
+        if request is not None and request.future.done():
+            self._inference = None
+            self._apply_inference(request)
+            self._sync_mode_widgets()
+
         if (
-            self.flow.session is not None
+            self._worker is not None
+            and self._inference is None
+            and self.flow.session is not None
             and self.flow.session.mode == PlayMode.HVS_AI
             and self._is_opponent_turn()
             and not self.board.is_over
+            and self._failed_turn != self._inference_position()
         ):
-            move = self.opponent.choose_move(self.board)
-            if move is not None:
-                self.board.place(*move)
+            self._submit_inference(hint=False)
+
+    def _apply_inference(self, request):
+        session = self.flow.session
+        if (
+            session is None or session.mode != PlayMode.HVS_AI
+            or self.board.is_over or request.position != self._inference_position()
+            or request.future.cancelled()
+        ):
+            return
+        try:
+            move = request.future.result()
+        except Exception:
+            logger.exception("Caro inference failed")
+            move = None
+
+        if request.hint:
+            if self.board.show_hint(move):
+                session.hints_used += 1
+        elif move is None or not self.board.place(*move):
+            self._failed_turn = request.position
+            self.status_label.set_text("AI move unavailable")
 
     def _status_text(self):
         session = self.flow.session
