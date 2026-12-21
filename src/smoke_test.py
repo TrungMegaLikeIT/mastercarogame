@@ -663,17 +663,40 @@ def main():
     assert game.status_label.text == "You win!"
 
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
-    from modelPlayer import ModelPlayer
+    import numpy as np
+    from gameRule import rule_by_key
+    from modelPlayer import ModelPlayer, win
     src = Path(__file__).parent
     caro = ModelPlayer(src / "caro_model.pth")
     vn = ModelPlayer(src / "vncaromodel.pth")
     assert (caro.rule, vn.rule) == ("freestyle", "caro-vn-overline-always-edge-blocked")
+
     vn_board = Board()
+    vn_board.set_rule(rule_by_key("vietnam"))
     vn_board.place(7, 7)  # X ở giữa
     move = vn.choose_move(vn_board)
     assert move is not None
     assert vn_board.grid[move[0]][move[1]] == Board.EMPTY
-    assert vn_board.grid[7][7] == Board.PLAYER_X and vn_board.grid[move[0]][move[1]] == Board.EMPTY
+
+    # Bốn quân liền nhau của X: AI (O) phải chặn ô còn lại.
+    threat = Board()
+    for col in range(4):
+        threat.grid[7][col] = Board.PLAYER_X
+        threat.moves.append((7, col, Board.PLAYER_X))
+    threat.grid[0][0] = Board.PLAYER_O
+    threat.moves.append((0, 0, Board.PLAYER_O))
+    threat.current_player = Board.PLAYER_O
+    assert caro.choose_move(threat) == (7, 4)
+
+    # Luật Việt Nam: dãy đúng 5 bị chặn 2 đầu không thắng; 6+ vẫn thắng.
+    line = np.zeros(225, np.int8)
+    for col in range(4):
+        line[7 * 15 + col] = 1
+    line[7 * 15 + 5] = -1  # rìa trái + quân địch bên phải -> chặn 2 đầu
+    assert not win(line, 7 * 15 + 4, 1, True)
+    assert win(line, 7 * 15 + 4, 1, False)
+    line[7 * 15 + 5] = 0
+    assert win(line, 7 * 15 + 4, 1, True)
 
     pygame.quit()
     print("smoke_test: all checks passed")

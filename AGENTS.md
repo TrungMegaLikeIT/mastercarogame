@@ -9,7 +9,7 @@ function specs, the 25 answered questions).
 ## Run
 - `python src/main.py` from the repo root. Modules are flat (`src/` is on `sys.path`) — no package,
   build or codegen step.
-- Dependencies: `pip install -r requirements.txt` (`pygame-ce` and `torch` for the AI opponent).
+- Dependencies: `pip install -r requirements.txt` (`pygame-ce`, `torch`, `numpy` for the AI opponent).
 - Headless regression check (no display needed): `python src/smoke_test.py`. Run it after touching
   screens, board, persistence or flow — the repo has no CI, so this is the safety net.
 - Runtime data lives in `user_data/` (git-ignored): `setting.ini` (`[User] username`),
@@ -65,10 +65,18 @@ function specs, the 25 answered questions).
   autosave; every saved state includes `"mode"`.
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
 - `modelPlayer.py` — `ModelPlayer`: loads a PyTorch checkpoint (`caro_model.pth` freestyle or
-  `vncaromodel.pth` Vietnamese-rule), `choose_move(board)` returns the model's best empty `(row, col)`
-  for `board.current_player`. Loaded lazily by `GameScreen` on the first AI turn unless
-  `App(opponent=...)` injected one (smoke test injects `FakeOpponent`). `GameScreen` keeps one model
-  per rule (`_opponents`): `vietnam` → `vncaromodel.pth`, else `caro_model.pth`.
+  `vncaromodel.pth` Vietnamese-rule) into `GomokuNet` (32-channel, 5-residual-block policy+value CNN)
+  and picks a move with the hybrid search algorithm: tactical win/block/fork checks → VCF proof →
+  one-ply value look-ahead → progressive MCTS (up to 48 simulations) guided by policy prior + value
+  head. Inference averages policy logits/value over the 8 board symmetries (D4); win/fork checks
+  follow `board.rule` (normal 5+ vs vietnam chặn 2 đầu, where forks are re-verified with
+  `threats` so dead fours don't count); MCTS tree is
+  reused across moves (`Game._trees`). `choose_move(board)` returns the best empty `(row, col)` or
+  `None`; the tactical helpers run on plain Python + NumPy (no JIT), so the first move is fast
+  (~0.01–0.3 s) with no compile pause. Loaded lazily by
+  `GameScreen` on the first AI turn unless `App(opponent=...)` injected one (smoke test injects
+  `FakeOpponent`). `GameScreen` keeps one model per rule (`_opponents`): `vietnam` → `vncaromodel.pth`,
+  else `caro_model.pth`.
 - `caro_model.pth` — freestyle policy-network checkpoint (`format_version` 91, `rule` `freestyle`).
 - `vncaromodel.pth` — Vietnamese-rule policy-network checkpoint (`format_version` 91-vn-2, `rule`
   `caro-vn-overline-always-edge-blocked`), tuned for the chặn 2 đầu rule; same arch as `caro_model.pth`.

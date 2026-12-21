@@ -124,7 +124,8 @@ classDiagram
 
     class ModelPlayer {
         +board_size: int
-        +policy: MovePolicy
+        +rule: str
+        +net: GomokuNet
         +choose_move(board) tuple|None
     }
 
@@ -506,7 +507,7 @@ stateDiagram-v2
 | Bấm New Game | `StartScreen` → `GameFlow.choose_mode` | `App.navigate(MODE)` → `ModeScreen` |
 | Chọn chế độ | `ModeScreen` → `GameFlow.choose_rule(mode)` | `Dialog` + `RuleChooser` → `GameFlow.new_game(rule, mode)` → `GameSession.start_new(mode)` → `GameScreen.new_game` → `Board.set_rule` + `Board.reset` |
 | Chọn luật | `RuleChooser` → `GameFlow._start_with_rule` | `Board.set_rule(rule)` → luật dùng để kiểm tra thắng |
-| Lượt AI | `App.step` → `GameScreen.play_opponent_turn` | `ModelPlayer.choose_move(board)` → `Board.place(*move)` (chỉ mode COMPUTER, O); model chọn theo luật: vietnam → `vncaromodel.pth`, normal → `caro_model.pth` (cache `GameScreen._opponents`) |
+| Lượt AI | `App.step` → `GameScreen.play_opponent_turn` | `ModelPlayer.choose_move(board)` (GomokuNet + tactical/VCF/look-ahead/progressive MCTS, tree reuse) → `Board.place(*move)` (chỉ mode COMPUTER, O); model chọn theo luật: vietnam → `vncaromodel.pth`, normal → `caro_model.pth` (cache `GameScreen._opponents`) |
 | Bấm Continue | `GameFlow.open_continue` | `SaveStore.list_saves` → `Dialog` + `FileListView` |
 | Chọn file | `FileListView` → `GameFlow._open_save` | `GameSession.load` → `Board.load_state` (khôi phục luật đã lưu) |
 | Đặt quân | `Board.handle_event` | `Board.place` → `GameScreen.after_move` → `GameSession.ensure_tmp` |
