@@ -42,6 +42,8 @@ class App:
         return surface
 
     def navigate(self, target):
+        if self.state == ScreenState.GAME and target != ScreenState.GAME:
+            self.screens[ScreenState.GAME].cancel_inference()
         if target == ScreenState.SETTINGS:
             self.screens[ScreenState.SETTINGS].configure(self.state)
         self.state = target
@@ -120,16 +122,19 @@ class App:
         if self.dialog is not None:
             self.dialog.layout(self.screen)
         current.update()
-        if self.running and self.state == ScreenState.GAME and self.dialog is None:
-            current.play_opponent_turn()
         if self.dialog is not None:
             self.dialog.update()
         current.render(self.screen)
         if self.dialog is not None:
             self.dialog.render(self.screen)
         pygame.display.flip()
+        if self.running and self.state == ScreenState.GAME and self.dialog is None:
+            current.advance_inference()
         self.clock.tick(settings.FPS)
 
     def run(self):
-        while self.running:
-            self.step()
+        try:
+            while self.running:
+                self.step()
+        finally:
+            self.screens[ScreenState.GAME].close()

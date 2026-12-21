@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from time import monotonic
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -44,6 +45,13 @@ def click(app, pos):
     pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
     pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=pos))
     app.step()
+
+
+def wait_for_opponent(app, board):
+    deadline = monotonic() + 15
+    while board.current_player == Board.PLAYER_O and not board.is_over:
+        assert monotonic() < deadline, "Timed out waiting for the AI move"
+        app.step()
 
 
 def cell_pos(board, row, col):
@@ -638,7 +646,8 @@ def main():
     assert game.board.moves == []
     assert fake.calls == 0
     click(app, cell_pos(game.board, 7, 7))
-    assert game.board.moves[0] == (7, 7, Board.PLAYER_X)
+    assert game.board.moves == [(7, 7, Board.PLAYER_X)]
+    wait_for_opponent(app, game.board)
     assert game.board.moves[1][2] == Board.PLAYER_O
     assert fake.players == [Board.PLAYER_O]
     assert game.board.current_player == Board.PLAYER_X
@@ -658,23 +667,29 @@ def main():
     for col in range(settings.WIN_LENGTH):
         click(app, cell_pos(game.board, 0, col))
         if col < settings.WIN_LENGTH - 1:
+            wait_for_opponent(app, game.board)
             assert game.board.moves[-1][2] == Board.PLAYER_O
     assert game.board.status == Board.STATUS_X_WINS
     assert game.status_label.text == "You win!"
 
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
+    import torch
     from modelPlayer import ModelPlayer
+
+    torch.set_num_threads(1)
     src = Path(__file__).parent
     caro = ModelPlayer(src / "caro_model.pth")
     vn = ModelPlayer(src / "vncaromodel.pth")
     assert (caro.rule, vn.rule) == ("freestyle", "caro-vn-overline-always-edge-blocked")
     vn_board = Board()
+    vn_board.set_rule(VietnamRule())
     vn_board.place(7, 7)  # X ở giữa
     move = vn.choose_move(vn_board)
     assert move is not None
     assert vn_board.grid[move[0]][move[1]] == Board.EMPTY
     assert vn_board.grid[7][7] == Board.PLAYER_X and vn_board.grid[move[0]][move[1]] == Board.EMPTY
 
+    game.close()
     pygame.quit()
     print("smoke_test: all checks passed")
 
