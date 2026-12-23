@@ -1,24 +1,23 @@
 import settings
 from screen import Screen
 from Button import Button
-from states import PlayMode, ScreenState
+from states import PlayMode
 
 
 class ModeScreen(Screen):
-    """Choose between playing the computer and two-player self-play."""
+    """Choose between playing the AI (Bot Screen) and two-player local match."""
 
     def __init__(self, flow):
         super().__init__()
         self.flow = flow
         self.computer_button = Button(
-            "Computer",
-            lambda: flow.choose_rule(PlayMode.COMPUTER),
+            "Vs AI",
+            flow.open_bots,
         )
         self.self_play_button = Button(
-            "Tự chơi",
+            "Local PvP",
             lambda: flow.choose_rule(PlayMode.SELF_PLAY),
             color="blue",
-            unicode=True,
         )
         self.back_button = Button("Back", flow.back_to_start, color="grey")
         self.buttons = [

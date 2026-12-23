@@ -1,7 +1,9 @@
 """Navigation, dialogs and the save/leave guard."""
+from botChooser import BotChooser
+from botRoster import add_custom_bot
 from dialog import Dialog
 from fileListView import FileListView
-from gameRule import DEFAULT_RULE
+from gameRule import DEFAULT_RULE, rule_by_key
 from ruleChooser import RuleChooser
 from saveStore import SaveStore, sanitize
 from session import GameSession
@@ -251,6 +253,97 @@ class GameFlow:
         self.close_dialog()
         self.session.save_as(name)
         complete()
+
+    # -- bot roster & custom bots ------------------------------------------
+    def open_bots(self):
+        self.navigate(ScreenState.BOTS)
+
+    def start_vs_bot(self, bot):
+        self._play_selected_bot(bot)
+
+    def _play_selected_bot(self, bot):
+        self.close_dialog()
+        rule = rule_by_key(bot.rule_key)
+        if self.session is not None:
+            self.session.start_new(PlayMode.COMPUTER)
+        if self.game is not None:
+            self.game.new_game(rule, bot=bot)
+        self.navigate(ScreenState.GAME)
+
+    def open_add_bot(self):
+        """Step-by-step dialog to register a custom .pth bot with config."""
+        name_box = TextBox("", caption="Bot name", max_length=24)
+        name_box.activate()
+
+        def next_model():
+            name = name_box.text.strip()
+            if not name:
+                return
+            self._ask_bot_model(name)
+
+        self.open_dialog(
+            Dialog(
+                "Add Custom Bot (1/3)",
+                [("Next", next_model), ("Cancel", self.open_bots)],
+                widgets=[name_box],
+                unicode=True,
+            )
+        )
+
+    def _ask_bot_model(self, name):
+        path_box = TextBox("caro_model.pth", caption="Model .pth path", max_length=200)
+        path_box.activate()
+
+        def next_cfg():
+            model_path = path_box.text.strip()
+            if not model_path:
+                return
+            self._ask_bot_config(name, model_path)
+
+        self.open_dialog(
+            Dialog(
+                "Add Custom Bot (2/3)",
+                [("Next", next_cfg), ("Back", self.open_add_bot)],
+                widgets=[path_box],
+                unicode=True,
+            )
+        )
+
+    def _ask_bot_config(self, name, model_path):
+        cfg_box = TextBox(
+            "normal,hybrid,1400,analytical",
+            caption="rule,mode,elo,tone",
+            max_length=120,
+        )
+        cfg_box.activate()
+
+        def finish():
+            parts = [p.strip() for p in cfg_box.text.split(",")]
+            rule_key = parts[0] if len(parts) > 0 and parts[0] in ("normal", "vietnam") else "normal"
+            mode = parts[1] if len(parts) > 1 and parts[1] in ("hybrid", "cnn") else "hybrid"
+            try:
+                elo = int(parts[2]) if len(parts) > 2 else 1400
+            except ValueError:
+                elo = 1400
+            tone = parts[3] if len(parts) > 3 else "analytical"
+            add_custom_bot(
+                name=name,
+                model_path=model_path,
+                rule_key=rule_key,
+                mode=mode,
+                elo=elo,
+                personality=tone,
+            )
+            self.open_bots()
+
+        self.open_dialog(
+            Dialog(
+                "Add Custom Bot (3/3)",
+                [("Save Bot", finish), ("Back", lambda: self._ask_bot_model(name))],
+                widgets=[cfg_box],
+                unicode=True,
+            )
+        )
 
     # -- settings ----------------------------------------------------------
     def open_settings(self):

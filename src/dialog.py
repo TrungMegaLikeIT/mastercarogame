@@ -7,16 +7,14 @@ from Button import Button
 
 
 class Dialog(Screen):
-    """Modal overlay: dimmed screen, a panel, a title, widgets and buttons."""
+    """Modal overlay: dimmed screen, dark cyberpunk panel, title, widgets and buttons."""
 
     def __init__(self, title, actions=(), widgets=(), unicode=False, height=None):
         super().__init__()
         self.title = title
         self.width = settings.DIALOG_WIDTH
         self.height = height or settings.DIALOG_HEIGHT
-        self.panel = pygame.transform.smoothscale(
-            assets.load("panels", "dialog.png"), (self.width, self.height)
-        )
+        self.panel = self._build_panel(self.width, self.height)
         self.buttons = []
         for text, callback in actions:
             self.buttons.append(
@@ -32,7 +30,16 @@ class Dialog(Screen):
         self.widgets = list(widgets)
         self.sprites.add(*self.widgets)
         self.sprites.add(*self.buttons)
-        self.title_font = assets.font(settings.FONT_SIZE)
+        self.title_font = assets.font(settings.FONT_SIZE, unicode=True)
+
+    @staticmethod
+    def _build_panel(width, height):
+        panel = pygame.Surface((width, height), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (13, 16, 28, 245), (0, 0, width, height), border_radius=14)
+        pygame.draw.rect(panel, settings.NEON_CYAN, (0, 0, width, height), width=2, border_radius=14)
+        pygame.draw.line(panel, settings.NEON_MAGENTA, (24, 2), (width - 24, 2), 2)
+        pygame.draw.line(panel, (0, 240, 255, 80), (24, 84), (width - 24, 84), 1)
+        return panel
 
     def arrange(self, surface):
         center_x = surface.get_width() // 2
@@ -73,10 +80,10 @@ class Dialog(Screen):
     def render(self, surface):
         center = (surface.get_width() // 2, surface.get_height() // 2)
         scrim = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-        scrim.fill((0, 0, 0, 140))
+        scrim.fill((4, 6, 14, 180))
         surface.blit(scrim, (0, 0))
         panel_rect = self.panel.get_rect(center=center)
         surface.blit(self.panel, panel_rect)
         title = self.title_font.render(self.title, True, settings.DIALOG_TITLE_COLOR)
-        surface.blit(title, title.get_rect(center=(center[0], panel_rect.top + 48)))
+        surface.blit(title, title.get_rect(center=(center[0], panel_rect.top + 46)))
         self.sprites.draw(surface)

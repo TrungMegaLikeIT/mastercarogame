@@ -94,12 +94,15 @@ def start_new_game(app, index=0, mode=PlayMode.SELF_PLAY):
             app.step()
     assert app.state == ScreenState.MODE
     mode_screen = app.screens[ScreenState.MODE]
-    button = (
-        mode_screen.computer_button
-        if mode == PlayMode.COMPUTER
-        else mode_screen.self_play_button
-    )
-    click(app, button.rect.center)
+    if mode == PlayMode.COMPUTER:
+        click(app, mode_screen.computer_button.rect.center)
+        assert app.state == ScreenState.BOTS
+        bot_screen = app.screens[ScreenState.BOTS]
+        card = bot_screen.cards._card_rect(index)
+        click(app, (bot_screen.cards.rect.x + card.centerx, bot_screen.cards.rect.y + card.centery))
+        assert app.state == ScreenState.GAME
+        return
+    click(app, mode_screen.self_play_button.rect.center)
     assert app.dialog is not None
     assert app.dialog.title == "Choose a rule"
     choose_rule(app, index)
@@ -168,8 +171,8 @@ def main():
     assert app.state == ScreenState.MODE
     mode_screen = app.screens[ScreenState.MODE]
     assert [button.text for button in mode_screen.buttons] == [
-        "Computer",
-        "Tự chơi",
+        "Vs AI",
+        "Local PvP",
         "Back",
     ]
     # Esc ở màn hình chế độ quay lại màn hình start.

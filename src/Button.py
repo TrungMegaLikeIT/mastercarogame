@@ -1,27 +1,33 @@
+import math
 import pygame
 
 import assets
 import settings
 
+_ACCENT_MAP = {
+    "green": settings.NEON_CYAN,
+    "blue": settings.NEON_VIOLET,
+    "grey": (132, 146, 178),
+    "red": settings.NEON_MAGENTA,
+}
 
-def _text_color(image):
-    """Pick a dark or light label color so it reads on any button color."""
-    brightness = 0.0
-    count = 0
-    width, height = image.get_size()
-    for y in range(0, height, max(1, height // 8)):
-        for x in range(0, width, max(1, width // 8)):
-            red, green, blue, alpha = image.get_at((x, y))
-            if alpha > 128:
-                brightness += 0.299 * red + 0.587 * green + 0.114 * blue
-                count += 1
-    if count and brightness / count > 140:
-        return (25, 25, 30)
-    return (250, 250, 250)
+
+def _chamfer_points(w, h, cut=16, pad=0):
+    c = max(4, cut)
+    return [
+        (pad + c, pad),
+        (w - pad - c, pad),
+        (w - pad, pad + c),
+        (w - pad, h - pad - c),
+        (w - pad - c, h - pad),
+        (pad + c, h - pad),
+        (pad, h - pad - c),
+        (pad, pad + c),
+    ]
 
 
 class Button(pygame.sprite.Sprite):
-    """Clickable sprite: a 9-sliced asset background with a runtime label."""
+    """Max-animated chamfered cyber-HUD button with circuit traces, spark & sheen."""
 
     def __init__(self, text, on_click, width=None, height=None,
                  color=None, style="flat", font_size=None, unicode=False):
@@ -35,25 +41,101 @@ class Button(pygame.sprite.Sprite):
         self.font_size = font_size or settings.FONT_SIZE
         self.unicode = unicode
         self.enabled = True
-        self.normal_image = self._build_image()
-        self.hover_image = self._brighten(self.normal_image)
-        self.disabled_image = self._dim(self.normal_image)
-        self.image = self.normal_image
+        self._hover_t = 0.0
+        self._phase = hash(text) % 100 * 0.0628
+        self._font = assets.font(self.font_size, self.unicode)
+        self._base_circuits = self._make_circuits()
+        self.image = self._render_frame(0.0, 0.0)
         self.rect = self.image.get_rect()
 
-    def _build_image(self):
-        frame = assets.nine_slice(
-            assets.load("ui", "buttons", f"{self.color}_{self.style}.png"),
-            (self.width, self.height),
-            settings.NINE_SLICE_MARGIN,
+    def _make_circuits(self):
+        """Static faint circuit-board trace lines baked once per button."""
+        w, h = self.width, self.height
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        accent = _ACCENT_MAP.get(self.color, settings.NEON_CYAN)
+        col = (*accent, 55)
+        # Left traces
+        pygame.draw.lines(surf, col, False, [(16, h // 2), (42, h // 2), (56, h // 2 - 14), (78, h // 2 - 14)], 1)
+        pygame.draw.circle(surf, col, (78, h // 2 - 14), 2)
+        pygame.draw.lines(surf, col, False, [(26, h - 14), (58, h - 14), (68, h - 24)], 1)
+        # Right traces
+        pygame.draw.lines(surf, col, False, [(w - 16, h // 2), (w - 42, h // 2), (w - 56, h // 2 + 14), (w - 78, h // 2 + 14)], 1)
+        pygame.draw.circle(surf, col, (w - 78, h // 2 + 14), 2)
+        pygame.draw.lines(surf, col, False, [(w - 26, 14), (w - 58, 14), (w - 68, 24)], 1)
+        return surf
+
+    def _render_frame(self, hover_t, t):
+        w, h = self.width, self.height
+        accent = _ACCENT_MAP.get(self.color, settings.NEON_CYAN)
+        cut = min(18, h // 3)
+        frame = pygame.Surface((w, h), pygame.SRCALPHA)
+
+        # Ambient breathing pulse
+        pulse = 0.5 + 0.5 * math.sin(t * 3.2 + self._phase)
+        pts = _chamfer_points(w, h, cut=cut, pad=2)
+        inner_pts = _chamfer_points(w, h, cut=max(4, cut - 3), pad=6)
+
+        # Glass background with hover brightening
+        bg_alpha = int(218 + 30 * hover_t)
+        bg = (
+            int(14 + 26 * hover_t + 6 * pulse),
+            int(18 + 26 * hover_t + 8 * pulse),
+            int(34 + 36 * hover_t + 10 * pulse),
+            bg_alpha,
         )
-        font = assets.font(self.font_size, self.unicode)
-        label = font.render(self._fit_text(font), True, _text_color(frame))
-        frame.blit(label, label.get_rect(center=(self.width // 2, self.height // 2)))
+        pygame.draw.polygon(frame, bg, pts)
+
+        # Subtle circuit traces that brighten on hover
+        frame.blit(self._base_circuits, (0, 0))
+        if hover_t > 0.05:
+            glow_fill = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.polygon(glow_fill, (*accent, int(38 * hover_t + 14 * pulse * hover_t)), pts)
+            frame.blit(glow_fill, (0, 0))
+
+        # Diagonal animated sheen sweep on hover
+        if hover_t > 0.05:
+            sheen_x = int(((t * 1.4 + self._phase) % 1.4 - 0.2) * (w + 80)) - 40
+            sheen = pygame.Surface((w, h), pygame.SRCALPHA)
+            poly = [(sheen_x, 0), (sheen_x + 36, 0), (sheen_x - 10, h), (sheen_x - 46, h)]
+            pygame.draw.polygon(sheen, (255, 255, 255, int(48 * hover_t)), poly)
+            # Clip sheen roughly inside inner border
+            mask = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.polygon(mask, (255, 255, 255, 255), pts)
+            sheen.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            frame.blit(sheen, (0, 0))
+
+        # Outer glowing chamfered border + inner hairline
+        glow_col = (*accent, int(90 + 120 * hover_t + 40 * pulse))
+        pygame.draw.polygon(frame, glow_col, pts, width=4 if hover_t > 0.3 else 3)
+        pygame.draw.polygon(frame, accent, pts, width=2)
+        pygame.draw.polygon(frame, (*accent, int(65 + 90 * hover_t)), inner_pts, width=1)
+
+        # Traveling energy spark around top & bottom edges
+        spark_p = (t * (0.45 + 0.55 * hover_t) + self._phase) % 1.0
+        sx = int(cut + spark_p * max(1, w - 2 * cut))
+        pygame.draw.circle(frame, (240, 252, 255), (sx, 2), 3 + int(hover_t))
+        pygame.draw.circle(frame, accent, (w - sx, h - 3), 2 + int(hover_t))
+
+        # Corner accent notches
+        pygame.draw.line(frame, accent, (2, cut), (cut, 2), 3)
+        pygame.draw.line(frame, accent, (w - cut, h - 2), (w - 2, h - cut), 3)
+
+        # Crisp centered label with subtle glow shadow
+        text_str = self._fit_text(self._font)
+        center = (w // 2, h // 2 - int(2 * hover_t))
+        if hover_t > 0.1:
+            shadow = self._font.render(text_str, True, (*accent, int(140 * hover_t)))
+            frame.blit(shadow, shadow.get_rect(center=(center[0], center[1] + 2)))
+        t_col = (
+            int(settings.TEXT_COLOR[0] + (255 - settings.TEXT_COLOR[0]) * hover_t),
+            int(settings.TEXT_COLOR[1] + (255 - settings.TEXT_COLOR[1]) * hover_t),
+            int(settings.TEXT_COLOR[2] + (255 - settings.TEXT_COLOR[2]) * hover_t),
+        )
+        label = self._font.render(text_str, True, t_col)
+        frame.blit(label, label.get_rect(center=center))
         return frame
 
     def _fit_text(self, font):
-        """Shorten the label with an ellipsis when it is wider than the button."""
         max_width = self.width - 2 * settings.NINE_SLICE_MARGIN
         if font.size(self.text)[0] <= max_width:
             return self.text
@@ -62,26 +144,19 @@ class Button(pygame.sprite.Sprite):
             text = text[:-1]
         return text + "\u2026"
 
-    def _brighten(self, image):
-        result = image.copy()
-        result.fill((settings.HOVER_BRIGHTNESS,) * 3, special_flags=pygame.BLEND_RGB_ADD)
-        return result
-
     def _dim(self, image):
         result = image.copy()
-        result.fill((150, 150, 150, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        result.fill((120, 125, 140, 200), special_flags=pygame.BLEND_RGBA_MULT)
         return result
 
     def set_text(self, text):
         self.text = text
-        self.normal_image = self._build_image()
-        self.hover_image = self._brighten(self.normal_image)
-        self.disabled_image = self._dim(self.normal_image)
-        self.image = self.normal_image
+        self.image = self._render_frame(self._hover_t, pygame.time.get_ticks() * 0.001)
 
     def set_enabled(self, enabled):
         self.enabled = enabled
-        self.image = self.normal_image if enabled else self.disabled_image
+        if not enabled:
+            self.image = self._dim(self._render_frame(0.0, 0.0))
 
     def handle_event(self, event):
         if (
@@ -94,8 +169,9 @@ class Button(pygame.sprite.Sprite):
 
     def update(self):
         if not self.enabled:
-            self.image = self.disabled_image
-        elif self.rect.collidepoint(pygame.mouse.get_pos()):
-            self.image = self.hover_image
-        else:
-            self.image = self.normal_image
+            return
+        target = 1.0 if self.rect.collidepoint(pygame.mouse.get_pos()) else 0.0
+        self._hover_t += (target - self._hover_t) * 0.25
+        if abs(self._hover_t - target) < 0.01:
+            self._hover_t = target
+        self.image = self._render_frame(self._hover_t, pygame.time.get_ticks() * 0.001)

@@ -6,6 +6,7 @@ class ScreenState(Enum):
 
     START = auto()
     MODE = auto()
+    BOTS = auto()
     SETTINGS = auto()
     GAME = auto()
 

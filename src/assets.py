@@ -5,8 +5,7 @@ import pygame
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.path.join(ROOT, "assets")
-FONT_FILE = os.path.join(ASSETS_DIR, "fonts", "Kenney Future.ttf")
-SYSTEM_FONT_NAMES = "segoeui,arial"
+SYSTEM_FONT_NAMES = "bahnschrift,segoeui,arial"
 
 _images = {}
 _fonts = {}
@@ -23,13 +22,10 @@ def load(*path):
 
 
 def font(size, unicode=False):
-    """Kenney font by default; a system font when unicode text is needed."""
-    key = (size, unicode)
+    """Clean modern geometric sans font for dark cyberpunk UI."""
+    key = size
     if key not in _fonts:
-        if unicode:
-            _fonts[key] = pygame.font.SysFont(SYSTEM_FONT_NAMES, size)
-        else:
-            _fonts[key] = pygame.font.Font(FONT_FILE, size)
+        _fonts[key] = pygame.font.SysFont(SYSTEM_FONT_NAMES, size)
     return _fonts[key]
 
 

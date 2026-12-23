@@ -32,15 +32,17 @@ class Board(pygame.sprite.Sprite):
         self.win_cells = []
         self._base_image = self._create_grid()
         self._piece_images = {
-            self.PLAYER_X: self._load_image("pieces", settings.PIECE_X_IMAGE),
-            self.PLAYER_O: self._load_image("pieces", settings.PIECE_O_IMAGE),
+            self.PLAYER_X: self._make_piece_x(),
+            self.PLAYER_O: self._make_piece_o(),
         }
         self._tile_images = {
-            "hover": self._load_image("board", "cell_hover.png"),
-            "last": self._load_image("board", "cell_last.png"),
-            "win": self._load_image("board", "cell_win.png"),
+            "hover": self._make_tile(settings.NEON_CYAN, 40, border=True),
+            "last": self._make_tile(settings.NEON_AMBER, 55, border=True),
+            "win": self._make_tile(settings.NEON_EMERALD, 85, border=True),
         }
         self._hover = None
+        self._hover_glow = [[0.0] * self.cols for _ in range(self.rows)]
+        self._place_anim = 0.0
         self.image = self._base_image.copy()
         self.rect = self.image.get_rect()
 
@@ -55,12 +57,61 @@ class Board(pygame.sprite.Sprite):
         self.rule = rule if rule is not None else DEFAULT_RULE
 
     def _create_grid(self):
-        tile = self._load_image("board", "cell_empty.png")
-        image = pygame.Surface(self.size, pygame.SRCALPHA)
+        w, h = self.size
+        s = self.cell_size
+        image = pygame.Surface((w, h), pygame.SRCALPHA)
+        image.fill((9, 12, 22, 245))
         for row in range(self.rows):
             for col in range(self.cols):
-                image.blit(tile, self._cell_topleft(row, col))
+                x, y = col * s, row * s
+                # Subtle beveled dimensionality per tile
+                base = (18, 24, 42, 240) if (row + col) % 2 == 0 else (14, 19, 34, 240)
+                pygame.draw.rect(image, base, (x, y, s, s))
+                # Inner top-left highlight (gives raised/recessed depth)
+                pygame.draw.line(image, (80, 120, 170, 36), (x + 1, y + 1), (x + s - 2, y + 1), 1)
+                pygame.draw.line(image, (80, 120, 170, 36), (x + 1, y + 1), (x + 1, y + s - 2), 1)
+                # Inner bottom-right shadow
+                pygame.draw.line(image, (4, 6, 12, 130), (x + 1, y + s - 1), (x + s - 1, y + s - 1), 1)
+                pygame.draw.line(image, (4, 6, 12, 130), (x + s - 1, y + 1), (x + s - 1, y + s - 1), 1)
+                pygame.draw.rect(image, (0, 240, 255, 28), (x, y, s, s), 1)
+        # Hoshi (star points) with glowing cyan energy halos at classic 15x15 intersections
+        for r, c in ((3, 3), (3, 11), (7, 7), (11, 3), (11, 11)):
+            if r < self.rows and c < self.cols:
+                cx, cy = c * s + s // 2, r * s + s // 2
+                pygame.draw.circle(image, (0, 240, 255, 32), (cx, cy), 10)
+                pygame.draw.circle(image, (0, 240, 255, 70), (cx, cy), 6)
+                pygame.draw.circle(image, (180, 250, 255, 220), (cx, cy), 3)
+        pygame.draw.rect(image, settings.NEON_CYAN, (0, 0, w, h), 2)
         return image
+
+    def _make_tile(self, color, alpha, border=False):
+        s = self.cell_size
+        tile = pygame.Surface((s, s), pygame.SRCALPHA)
+        tile.fill((*color, alpha))
+        if border:
+            pygame.draw.rect(tile, color, (1, 1, s - 2, s - 2), 2)
+        return tile
+
+    def _make_piece_x(self):
+        s = self.cell_size
+        surf = pygame.Surface((s, s), pygame.SRCALPHA)
+        m = max(6, s // 5)
+        # Soft outer glow
+        pygame.draw.line(surf, (*settings.NEON_CYAN, 75), (m, m), (s - m, s - m), 7)
+        pygame.draw.line(surf, (*settings.NEON_CYAN, 75), (s - m, m), (m, s - m), 7)
+        # Crisp core stroke
+        pygame.draw.line(surf, settings.NEON_CYAN, (m, m), (s - m, s - m), 3)
+        pygame.draw.line(surf, settings.NEON_CYAN, (s - m, m), (m, s - m), 3)
+        return surf
+
+    def _make_piece_o(self):
+        s = self.cell_size
+        surf = pygame.Surface((s, s), pygame.SRCALPHA)
+        center = (s // 2, s // 2)
+        radius = s // 2 - max(5, s // 6)
+        pygame.draw.circle(surf, (*settings.NEON_MAGENTA, 75), center, radius, 6)
+        pygame.draw.circle(surf, settings.NEON_MAGENTA, center, radius, 3)
+        return surf
 
     def _load_image(self, *path):
         return pygame.transform.smoothscale(
@@ -105,6 +156,7 @@ class Board(pygame.sprite.Sprite):
         self.grid[row][col] = player
         self.moves.append((row, col, player))
         self.last_move = (row, col)
+        self._place_anim = 1.0
         self._update_status(row, col, player)
         if not self.is_over:
             self.current_player = self._other(player)
@@ -207,18 +259,49 @@ class Board(pygame.sprite.Sprite):
             cell = self.cell_at(pygame.mouse.get_pos())
             if cell is not None and self.grid[cell[0]][cell[1]] == self.EMPTY:
                 hover = cell
-        if hover != self._hover:
-            self._hover = hover
+        dirty = hover != self._hover
+        self._hover = hover
+        if hover is not None:
+            self._hover_glow[hover[0]][hover[1]] = 1.0
+            dirty = True
+        # Decay hover glow trail across all squares
+        for row in range(self.rows):
+            glow_row = self._hover_glow[row]
+            for col in range(self.cols):
+                if glow_row[col] > 0.0:
+                    glow_row[col] = max(0.0, glow_row[col] - 0.045)
+                    dirty = True
+        if self._place_anim > 0.0:
+            self._place_anim = max(0.0, self._place_anim - 0.07)
+            dirty = True
+        if self.win_cells:
+            dirty = True
+        if dirty:
             self._redraw()
 
     def _redraw(self):
         image = self._base_image.copy()
+        s = self.cell_size
+        # Faint decaying hover trail glow
+        for row in range(self.rows):
+            glow_row = self._hover_glow[row]
+            for col in range(self.cols):
+                g = glow_row[col]
+                if g > 0.01 and self.grid[row][col] == self.EMPTY:
+                    tile = pygame.Surface((s, s), pygame.SRCALPHA)
+                    tile.fill((*settings.NEON_CYAN, int(38 * g)))
+                    pygame.draw.rect(tile, (*settings.NEON_CYAN, int(110 * g)), (1, 1, s - 2, s - 2), 1)
+                    image.blit(tile, self._cell_topleft(row, col))
         if self.last_move is not None:
             image.blit(
                 self._tile_images["last"], self._cell_topleft(*self.last_move)
             )
-        for row, col in self.win_cells:
-            image.blit(self._tile_images["win"], self._cell_topleft(row, col))
+        if self.win_cells:
+            pulse = 0.5 + 0.5 * (pygame.time.get_ticks() % 900) / 900.0
+            alpha = int(55 + 65 * pulse)
+            win_tile = self._make_tile(settings.NEON_EMERALD, alpha, border=True)
+            for row, col in self.win_cells:
+                image.blit(win_tile, self._cell_topleft(row, col))
         for row in range(self.rows):
             for col in range(self.cols):
                 player = self.grid[row][col]
@@ -226,6 +309,20 @@ class Board(pygame.sprite.Sprite):
                     image.blit(
                         self._piece_images[player], self._cell_topleft(row, col)
                     )
+        # Expanding neon ring animation on the just-placed stone
+        if self.last_move is not None and self._place_anim > 0.01:
+            r, c = self.last_move
+            cx, cy = c * s + s // 2, r * s + s // 2
+            p = 1.0 - self._place_anim
+            radius = int(s * (0.28 + 0.42 * p))
+            color = (
+                settings.NEON_CYAN
+                if self.grid[r][c] == self.PLAYER_X
+                else settings.NEON_MAGENTA
+            )
+            ring = pygame.Surface((s * 2, s * 2), pygame.SRCALPHA)
+            pygame.draw.circle(ring, (*color, int(180 * self._place_anim)), (s, s), radius, 2)
+            image.blit(ring, (cx - s, cy - s))
         if self._hover is not None and not self.is_over:
             row, col = self._hover
             if self.grid[row][col] == self.EMPTY:

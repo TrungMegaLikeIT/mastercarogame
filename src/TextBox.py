@@ -5,7 +5,7 @@ import settings
 
 
 class TextBox(pygame.sprite.Sprite):
-    """A single-line text input drawn on the banner panel."""
+    """A single-line dark cyberpunk text input."""
 
     def __init__(self, text="", caption="", editable=True, width=None,
                  max_length=None, on_change=None):
@@ -19,10 +19,6 @@ class TextBox(pygame.sprite.Sprite):
         self.focused = False
         self.font = assets.font(settings.FONT_SIZE, unicode=True)
         self.caption_font = assets.font(settings.CAPTION_FONT_SIZE, unicode=True)
-        self._panel = pygame.transform.smoothscale(
-            assets.load("panels", "banner.png"),
-            (self.width, settings.TEXTBOX_HEIGHT),
-        )
         self.image = pygame.Surface(
             (self.width, settings.TEXTBOX_HEIGHT), pygame.SRCALPHA
         )
@@ -51,6 +47,7 @@ class TextBox(pygame.sprite.Sprite):
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.focused = self.editable and self.rect.collidepoint(event.pos)
+            self._redraw(cursor=self.focused)
         elif event.type == pygame.KEYDOWN and self.focused:
             self._on_key(event)
 
@@ -78,10 +75,16 @@ class TextBox(pygame.sprite.Sprite):
             self._redraw(cursor=pygame.time.get_ticks() // 500 % 2 == 0)
 
     def _redraw(self, cursor=False):
-        self.image.blit(self._panel, (0, 0))
+        h = settings.TEXTBOX_HEIGHT
+        self.image.fill((0, 0, 0, 0))
+        bg = (20, 26, 46, 240) if self.focused else (14, 18, 32, 232)
+        border = settings.NEON_CYAN if self.focused else (86, 102, 138)
+        border_w = 2 if self.focused else 1
+        pygame.draw.rect(self.image, bg, (0, 0, self.width, h), border_radius=10)
+        pygame.draw.rect(self.image, border, (0, 0, self.width, h), width=border_w, border_radius=10)
         if self.caption:
             caption = self.caption_font.render(
-                self.caption, True, settings.CAPTION_COLOR
+                self.caption, True, settings.NEON_CYAN if self.focused else settings.CAPTION_COLOR
             )
             self.image.blit(
                 caption, (settings.TEXTBOX_INSET, settings.TEXTBOX_INSET // 2)
@@ -94,12 +97,12 @@ class TextBox(pygame.sprite.Sprite):
         else:
             value = self.font.render("(not set)", True, settings.DISABLED_TEXT_COLOR)
         value_rect = value.get_rect(
-            midleft=(settings.TEXTBOX_INSET, settings.TEXTBOX_HEIGHT // 2 + 10)
+            midleft=(settings.TEXTBOX_INSET, h // 2 + 10)
         )
         self.image.blit(value, value_rect)
         if cursor and self.editable:
             pygame.draw.rect(
                 self.image,
-                settings.TEXT_COLOR,
-                (value_rect.right + 2, value_rect.top + 4, 3, value_rect.height - 8),
+                settings.NEON_CYAN,
+                (value_rect.right + 3, value_rect.top + 4, 3, value_rect.height - 8),
             )

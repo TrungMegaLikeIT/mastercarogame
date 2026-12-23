@@ -4,6 +4,7 @@ import settings
 from states import PlayMode, ScreenState
 from startScreen import StartScreen
 from modeScreen import ModeScreen
+from botScreen import BotScreen
 from settingScreen import SettingScreen
 from gameScreen import GameScreen
 from flow import GameFlow
@@ -22,12 +23,14 @@ class App:
         self.screens = {
             ScreenState.START: StartScreen(self.flow),
             ScreenState.MODE: ModeScreen(self.flow),
+            ScreenState.BOTS: BotScreen(self.flow),
             ScreenState.SETTINGS: SettingScreen(self.flow),
             ScreenState.GAME: GameScreen(self.flow, opponent=opponent),
         }
         self.state = ScreenState.START
         self.dialog = None
         self.running = True
+        self._fade_alpha = 0
         self.flow.set_game(self.screens[ScreenState.GAME])
 
     def create_screen(self):
@@ -46,6 +49,10 @@ class App:
             self.screens[ScreenState.GAME].cancel_inference()
         if target == ScreenState.SETTINGS:
             self.screens[ScreenState.SETTINGS].configure(self.state)
+        elif target == ScreenState.BOTS:
+            self.screens[ScreenState.BOTS].refresh()
+        if target != self.state:
+            self._fade_alpha = 200
         self.state = target
 
     def in_game(self):
@@ -98,6 +105,8 @@ class App:
                 self.flow.request_home()
             elif self.state == ScreenState.SETTINGS:
                 self.navigate(ScreenState.START)
+            elif self.state == ScreenState.BOTS:
+                self.flow.choose_mode()
             elif self.state == ScreenState.MODE:
                 self.flow.back_to_start()
             else:
@@ -127,6 +136,33 @@ class App:
         current.render(self.screen)
         if self.dialog is not None:
             self.dialog.render(self.screen)
+        if self._fade_alpha > 0:
+            w, h = self.screen.get_size()
+            prog = self._fade_alpha / 200.0
+            inv = 1.0 - prog
+            overlay = pygame.Surface((w, h), pygame.SRCALPHA)
+            overlay.fill((5, 7, 16, int(self._fade_alpha * 0.92)))
+
+            # Dual opposing neon shutter beams (cyan descending, magenta ascending)
+            scan_down = int(inv * h)
+            scan_up = int(prog * h)
+            pygame.draw.rect(overlay, (0, 240, 255, int(40 * prog)), (0, max(0, scan_down - 28), w, 28))
+            pygame.draw.line(overlay, (0, 240, 255, int(230 * prog)), (0, scan_down), (w, scan_down), 3)
+            pygame.draw.line(overlay, (255, 42, 133, int(220 * prog)), (0, scan_up), (w, scan_up), 3)
+
+            # Horizontal cyber shutter bars & subtle glitch slices
+            for y in range(0, h, 20):
+                bar_a = int(38 * prog)
+                pygame.draw.line(overlay, (0, 240, 255, bar_a), (0, y), (w, y), 1)
+
+            # Expanding center cyber diamond pulse
+            cx, cy = w // 2, h // 2
+            rad = int(40 + inv * max(w, h) * 0.55)
+            diamond = [(cx, cy - rad), (cx + rad, cy), (cx, cy + rad), (cx - rad, cy)]
+            pygame.draw.polygon(overlay, (178, 82, 255, int(150 * prog)), diamond, width=2)
+
+            self.screen.blit(overlay, (0, 0))
+            self._fade_alpha = max(0, self._fade_alpha - 6)
         pygame.display.flip()
         if self.running and self.state == ScreenState.GAME and self.dialog is None:
             current.advance_inference()
