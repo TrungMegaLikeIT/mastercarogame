@@ -10,6 +10,7 @@ from session import GameSession
 from states import PlayMode, ScreenState
 from TextBox import TextBox
 import settings
+import storyProgress
 
 
 class GameFlow:
@@ -23,10 +24,26 @@ class GameFlow:
         self.store = store or SaveStore()
         self.session = None
         self.game = None
+        self.story_game = None
 
     def set_game(self, game):
         self.game = game
         self.session = GameSession(game.board, self.store)
+
+    def set_story_game(self, story_game):
+        self.story_game = story_game
+
+    # -- Story Mode -------------------------------------------------------
+    def open_story(self):
+        self.navigate(ScreenState.STORY)
+
+    def start_story_stage(self, index):
+        """Start an unlocked Story Mode stage (not linked to Save/Continue)."""
+        if self.story_game is None or not storyProgress.is_unlocked(index):
+            return False
+        self.story_game.start_stage(index)
+        self.navigate(ScreenState.STORY_GAME)
+        return True
 
     # -- starting / continuing -------------------------------------------
     def choose_mode(self):

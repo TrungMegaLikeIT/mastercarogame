@@ -24,6 +24,8 @@ class Board(pygame.sprite.Sprite):
         self.cell_size = settings.BOARD_CELL_SIZE
         self.on_move = on_move
         self.rule = DEFAULT_RULE
+        self.clear_lines = False
+        self.last_line = []
         self.grid = [[self.EMPTY] * self.cols for _ in range(self.rows)]
         self.moves = []
         self.current_player = self.PLAYER_X
@@ -134,8 +136,30 @@ class Board(pygame.sprite.Sprite):
         self.status = self.STATUS_PLAYING
         self.last_move = None
         self.win_cells = []
+        self.last_line = []
         self._hover = None
         self._redraw()
+
+    def clear_stones(self, cells):
+        """Erase the given stones, keeping moves/last-move bookkeeping in sync."""
+        removed = 0
+        for row, col in cells:
+            if self._inside(row, col) and self.grid[row][col] != self.EMPTY:
+                self.grid[row][col] = self.EMPTY
+                removed += 1
+        if removed:
+            self.moves = [
+                move for move in self.moves
+                if self.grid[move[0]][move[1]] != self.EMPTY
+            ]
+            self.last_move = (
+                (self.moves[-1][0], self.moves[-1][1]) if self.moves else None
+            )
+            self.win_cells = []
+            self.last_line = []
+            self._place_anim = 0.0
+            self._redraw()
+        return removed
 
     def undo(self):
         """Lùi nước gần nhất, trả lượt cho người vừa đi và xóa trạng thái thắng/hòa."""
@@ -173,9 +197,16 @@ class Board(pygame.sprite.Sprite):
         self.moves.append((row, col, player))
         self.last_move = (row, col)
         self._place_anim = 1.0
-        self._update_status(row, col, player)
-        if not self.is_over:
+        if self.clear_lines:
+            # Story Mode: report the completed run instead of ending the game.
+            self.last_line = self._win_run(row, col, player)
+            self.win_cells = []
+            self.status = self.STATUS_PLAYING
             self.current_player = self._other(player)
+        else:
+            self._update_status(row, col, player)
+            if not self.is_over:
+                self.current_player = self._other(player)
         self._redraw()
         if self.on_move is not None:
             self.on_move(self)

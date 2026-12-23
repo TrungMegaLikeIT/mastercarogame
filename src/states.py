@@ -9,6 +9,8 @@ class ScreenState(Enum):
     BOTS = auto()
     SETTINGS = auto()
     GAME = auto()
+    STORY = auto()
+    STORY_GAME = auto()
 
 
 class PlayMode(StrEnum):

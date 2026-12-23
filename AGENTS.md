@@ -22,9 +22,9 @@ function specs, the 25 answered questions).
   `StartScreen`/`ModeScreen`/`SettingScreen`/`GameScreen` and `Dialog` inherit `Screen`. Never grow
   these chains deeper (`Dialog` has **no** subclasses — it is configured through `actions`/`widgets`).
 - **Scene switching uses the `ScreenState` enum + pre-created screen objects — never boolean flags.**
-  All four screens are built once in `App.__init__`; a transition only changes `App.state`
-  (plus `SettingScreen.configure(source_state)`). A modal is the object `App.dialog` (`None | Dialog`),
-  not a boolean.
+  All screens (including `StoryScreen` and `StoryGameScreen`) are built once in `App.__init__`; a
+  transition only changes `App.state` (plus `SettingScreen.configure(source_state)`, `StoryScreen.refresh()`,
+  `BotScreen.refresh()`). A modal is the object `App.dialog` (`None | Dialog`), not a boolean.
 - Every visual comes from `assets.load()` (Kenney pack in `assets/`). Button labels are **rendered at
   runtime** (`Button.text`, font from `assets.font`) over 9-sliced `assets/ui/buttons/<color>_<style>.png`
   — never draw extra text on a baked-label image (the old `btn_*.png` are history, in `assets/removed/`).
@@ -63,6 +63,21 @@ function specs, the 25 answered questions).
   (`new_game(rule, mode)`), continue, save / save as, leave guard, autosave tick.
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `mode`, `dirty`, `ensure_tmp()`, save,
   autosave; every saved state includes `"mode"`.
+- `items.py` — Story Mode item catalog (`ItemDef`, 13 items), drop groups (Epic / Heal / Other),
+  `roll_item()` / `roll_starting_items()` with weights in `settings.STORY_DROP_WEIGHTS`.
+- `storyProgress.py` — `user_data/story.json` progress (`{unlocked, completed}`), `load()`, `save()`,
+  `is_unlocked()`, `is_completed()`, `complete_stage()`, test hook `use_file()`.
+- `storyBattle.py` — `StoryBattle` rules engine: HP/DMG/Combo per side, 3 item slots each, Line of 5
+  damage + erase, `use_item()` (real effects for all 13 items), Lock/Dark lock turns, Chocolate bar
+  blocking, Can't-move penalty + board reset, Final Boss multi-bar HP, status synced to `Board`.
+- `storyGuide.py` — `GuidePanel` wrapped bullet widget, full `GUIDE_LINES` and brief `SUMMARY_LINES`.
+- `storyScreen.py` — `StoryScreen` hub: brief guide panel, Guide dialog, 3 stage buttons (locked/cleared)
+  from `storyProgress`, Back to Start.
+- `storyGameScreen.py` — `StoryGameScreen`: board (`clear_lines=True`, Normal rule), HP/Combo/DMG/item
+  panels, item buttons, End Turn, Save-less flow, result overlay; records cleared stage once on win.
+  Story battles never touch `flow.session`, SaveStore or Continue.
+- `docs/AI_ITEM_TRAINING_PLAN.md` — plan for training an AI that uses items in Story Mode (MDP,
+  state/action encoding, architecture, PPO curriculum, evaluation, integration).
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
 - `modelPlayer.py` — `ModelPlayer`: loads a PyTorch checkpoint (`caro_model.pth` freestyle or
   `vncaromodel.pth` Vietnamese-rule), `choose_move(board)` returns the model's best empty `(row, col)`
@@ -110,6 +125,18 @@ function specs, the 25 answered questions).
   is deleted after a real save. Continue lists only `.data` files, newest first, with rename/delete.
 - Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow (menus: back), **F11**
   fullscreen.
+- **Story Mode** (separate from PvP / Vs AI): Start button `Story Mode` opens the hub
+  (`ScreenState.STORY`) with a brief guide panel, `Guide` dialog (full rules), 3 sequential stages
+  (`Normal Enemy` 100 HP / 7 DMG, `Boss` 200 HP / 15 DMG, `Final Boss` 250 × 2 HP / 25 DMG) and
+  Back. Winning a stage unlocks the next and persists `{unlocked, completed}` in
+  `user_data/story.json`; locked stages are disabled; stages are played as local 2-player on a
+  Normal-rule board (`Board.clear_lines=True`). Story battles use `StoryBattle`: HP 100 / DMG 10
+  for Player X, per-side Combo, 3 random item slots per side, max 1 item per turn (real effects,
+  see spec), Line of 5 deals base DMG + Combo then erases the line, no-score turns reset that
+  side's Combo, full board without a line costs `2 × enemy base DMG` and resets the board. Lock
+  locks the opponent's move (items + End Turn allowed); Dark lock skips their whole next turn.
+  Story games are not saved to Continue and do not touch `flow.session`; Esc leaves Story Game to
+  the hub and Esc in the hub returns to Start.
 
 ## Gotchas
 - `Kenney Future.ttf` has **no Vietnamese diacritics** — user text (username, file names, "Tự chơi")

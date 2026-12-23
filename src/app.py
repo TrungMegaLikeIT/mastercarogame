@@ -7,6 +7,8 @@ from modeScreen import ModeScreen
 from botScreen import BotScreen
 from settingScreen import SettingScreen
 from gameScreen import GameScreen
+from storyScreen import StoryScreen
+from storyGameScreen import StoryGameScreen
 from flow import GameFlow
 
 
@@ -26,12 +28,15 @@ class App:
             ScreenState.BOTS: BotScreen(self.flow),
             ScreenState.SETTINGS: SettingScreen(self.flow),
             ScreenState.GAME: GameScreen(self.flow, opponent=opponent),
+            ScreenState.STORY: StoryScreen(self.flow),
+            ScreenState.STORY_GAME: StoryGameScreen(self.flow),
         }
         self.state = ScreenState.START
         self.dialog = None
         self.running = True
         self._fade_alpha = 0
         self.flow.set_game(self.screens[ScreenState.GAME])
+        self.flow.set_story_game(self.screens[ScreenState.STORY_GAME])
 
     def create_screen(self):
         if settings.FULLSCREEN:
@@ -51,6 +56,8 @@ class App:
             self.screens[ScreenState.SETTINGS].configure(self.state)
         elif target == ScreenState.BOTS:
             self.screens[ScreenState.BOTS].refresh()
+        elif target == ScreenState.STORY:
+            self.screens[ScreenState.STORY].refresh()
         if target != self.state:
             self._fade_alpha = 200
         self.state = target
@@ -103,6 +110,10 @@ class App:
         if event.key == pygame.K_ESCAPE:
             if self.in_game():
                 self.flow.request_home()
+            elif self.state == ScreenState.STORY_GAME:
+                self.flow.open_story()
+            elif self.state == ScreenState.STORY:
+                self.flow.back_to_start()
             elif self.state == ScreenState.SETTINGS:
                 self.navigate(ScreenState.START)
             elif self.state == ScreenState.BOTS:

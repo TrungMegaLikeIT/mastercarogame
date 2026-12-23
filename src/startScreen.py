@@ -7,10 +7,12 @@ class StartScreen(Screen):
     def __init__(self, flow):
         super().__init__()
         self.new_game_button = Button("New Game", flow.choose_mode)
+        self.story_button = Button("Story Mode", flow.open_story, color="red")
         self.continue_button = Button("Continue", flow.open_continue, color="blue")
         self.settings_button = Button("Settings", flow.open_settings, color="grey")
         self.buttons = [
             self.new_game_button,
+            self.story_button,
             self.continue_button,
             self.settings_button,
         ]
