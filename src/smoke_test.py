@@ -246,6 +246,24 @@ def main():
     assert game.board.grid[7][8] == Board.PLAYER_O
     assert game.status_label.text == "Turn: X"
 
+    # Undo in local PVP removes one stone, restores the turn and clears highlights.
+    press(pygame.K_z, mod=pygame.KMOD_CTRL)
+    app.step()
+    assert game.board.moves == [(7, 7, Board.PLAYER_X)]
+    assert game.board.grid[7][8] == Board.EMPTY
+    assert game.board.current_player == Board.PLAYER_O
+    assert game.board.last_move == (7, 7)
+    assert game.status_label.text == "Turn: O"
+    click(app, game.undo_button.rect.center)
+    assert game.board.moves == []
+    assert game.board.grid[7][7] == Board.EMPTY
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.board.last_move is None
+    assert game.status_label.text == "Turn: X"
+    assert not game.undo_button.enabled
+    click(app, game.undo_button.rect.center)
+    assert game.board.moves == []
+
     # Five in a row wins and locks the board.
     app.flow.new_game()
     app.step()
@@ -260,6 +278,19 @@ def main():
     locked = [row[:] for row in game.board.grid]
     click(app, cell_pos(game.board, 10, 10))
     assert game.board.grid == locked
+
+    # Undo after a win clears the winning line and unlocks the board.
+    assert game.undo_button.enabled
+    click(app, game.undo_button.rect.center)
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.board.win_cells == []
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.board.grid[0][settings.WIN_LENGTH - 1] == Board.EMPTY
+    assert game.board.last_move == (1, settings.WIN_LENGTH - 2)
+    assert game.status_label.text == "Turn: X"
+    click(app, cell_pos(game.board, 0, settings.WIN_LENGTH - 1))
+    assert game.board.status == Board.STATUS_X_WINS
+    assert game.status_label.text == "X wins!"
 
     # --- Luật chơi ------------------------------------------------------
     # Luật Việt Nam: đúng 5 quân chỉ không thắng khi CẢ HAI đầu đều bị chặn.
@@ -376,6 +407,17 @@ def main():
     assert board.status == Board.STATUS_PLAYING
     assert board.place(14, 14) is True
     assert board.status == Board.STATUS_DRAW
+    assert game.status_label.text == "Draw"
+    # Undo after a draw clears the draw state and resumes play.
+    click(app, game.undo_button.rect.center)
+    assert game.board.status == Board.STATUS_PLAYING
+    assert not game.board.is_over
+    assert game.board.win_cells == []
+    assert game.board.current_player == Board.PLAYER_O
+    assert game.board.grid[14][14] == Board.EMPTY
+    assert game.status_label.text == "Turn: O"
+    click(app, cell_pos(game.board, 14, 14))
+    assert game.board.status == Board.STATUS_DRAW
     assert game.status_label.text == "Draw"
 
     # New Game clears everything again.
@@ -656,6 +698,19 @@ def main():
     assert game.board.current_player == Board.PLAYER_X
     assert game.status_label.text == "Your turn (X)"
     assert fake.calls == 1
+    # Undo in Computer mode removes the AI reply and the player's move together.
+    click(app, game.undo_button.rect.center)
+    app.step()
+    assert game.board.moves == []
+    assert game.board.grid[7][7] == Board.EMPTY
+    assert game.board.grid[14][14] == Board.EMPTY
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.status_label.text == "Your turn (X)"
+    assert not game.undo_button.enabled
+    calls_after_undo = fake.calls
+    app.step()
+    assert fake.calls == calls_after_undo
     # Ván computer lưu chế độ chơi; mở lại vẫn biết là chơi với AI.
     app.flow.session.save_as("ai game")
     with open(os.path.join(save_dir, "ai game.data"), encoding="utf-8") as handle:
@@ -674,6 +729,51 @@ def main():
             assert game.board.moves[-1][2] == Board.PLAYER_O
     assert game.board.status == Board.STATUS_X_WINS
     assert game.status_label.text == "You win!"
+    # Undo after human wins removes only the winning X stone and clears the win.
+    click(app, game.undo_button.rect.center)
+    app.step()
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.board.win_cells == []
+    assert game.board.current_player == Board.PLAYER_X
+    assert len(game.board.moves) == settings.WIN_LENGTH * 2 - 2
+    assert game.board.grid[0][settings.WIN_LENGTH - 1] == Board.EMPTY
+    assert game.status_label.text == "Your turn (X)"
+    calls_after_undo = fake.calls
+    app.step()
+    assert fake.calls == calls_after_undo
+
+    # Undo after AI wins rolls back both the AI's winning stone and X's last one.
+    game.flow.new_game(mode=PlayMode.COMPUTER)
+    app.step()
+    for row, col in ((0, 0), (0, 1), (0, 2), (0, 3), (1, 0)):
+        click(app, cell_pos(game.board, row, col))
+        wait_for_opponent(app, game.board)
+    assert game.board.status == Board.STATUS_O_WINS
+    assert game.status_label.text == "AI wins!"
+    click(app, game.undo_button.rect.center)
+    app.step()
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.board.win_cells == []
+    assert game.board.current_player == Board.PLAYER_X
+    assert len(game.board.moves) == 8
+    assert game.board.grid[14][10] == Board.EMPTY
+    assert game.board.grid[1][0] == Board.EMPTY
+    assert game.board.grid[14][11] == Board.PLAYER_O
+    assert game.status_label.text == "Your turn (X)"
+    calls_after_undo = fake.calls
+    app.step()
+    assert fake.calls == calls_after_undo
+
+    # Undo while the AI is to move cancels the pending reply.
+    game.flow.new_game(mode=PlayMode.COMPUTER)
+    app.step()
+    click(app, cell_pos(game.board, 3, 3))
+    click(app, game.undo_button.rect.center)
+    for _ in range(5):
+        app.step()
+        assert game.board.moves == []
+        assert game.board.current_player == Board.PLAYER_X
+        assert game.status_label.text == "Your turn (X)"
 
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
     import torch

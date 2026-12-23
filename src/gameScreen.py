@@ -74,6 +74,14 @@ class GameScreen(Screen):
             font_size=settings.SMALL_FONT_SIZE,
         )
         self.settings_button = Button("Settings", flow.open_settings, color="grey")
+        self.undo_button = Button(
+            "Undo",
+            self.undo,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="blue",
+            font_size=settings.SMALL_FONT_SIZE,
+        )
         self.sprites.add(
             self.board,
             self.status_label,
@@ -81,6 +89,7 @@ class GameScreen(Screen):
             self.bot_panel,
             self.save_button,
             self.save_as_button,
+            self.undo_button,
             self.rematch_button,
             self.home_button,
             self.settings_button,
@@ -101,6 +110,25 @@ class GameScreen(Screen):
         self.cancel_inference()
         self.new_game(self.board.rule, bot=self.active_bot)
 
+    def undo(self):
+        """Undo the last move (or the player's move + AI reply) and clear win/draw."""
+        board = self.board
+        if not board.moves:
+            return False
+        session = self.flow.session
+        steps = 1
+        if session is not None and session.mode == PlayMode.COMPUTER:
+            # X is human and O is AI; return to X's turn. An odd move count means
+            # X just moved (AI turn/thinking or X won), so only X's stone is undone.
+            steps = 1 if len(board.moves) % 2 == 1 else 2
+        self.cancel_inference()
+        self._failed_turn = None
+        for _ in range(min(steps, len(board.moves))):
+            if board.undo() is None:
+                break
+        self.after_move(board)
+        return True
+
     def new_game(self, rule=None, bot=None):
         self.board.set_rule(rule)
         if bot is not None:
@@ -116,6 +144,7 @@ class GameScreen(Screen):
     def after_move(self, board):
         self.status_label.set_text(self._status_text())
         self.rule_label.set_text(board.rule.board_label)
+        self.undo_button.set_enabled(bool(board.moves))
         session = self.flow.session
         is_vs_bot = session is not None and session.mode == PlayMode.COMPUTER
         if is_vs_bot:
@@ -151,6 +180,7 @@ class GameScreen(Screen):
         for button in (
             self.save_button,
             self.save_as_button,
+            self.undo_button,
             self.rematch_button,
             self.home_button,
             self.settings_button,
@@ -285,6 +315,10 @@ class GameScreen(Screen):
         )
         self.rematch_button.rect.topright = (
             surface.get_width() - settings.BUTTON_MARGIN,
+            settings.BUTTON_MARGIN,
+        )
+        self.undo_button.rect.topright = (
+            self.rematch_button.rect.left - settings.SAVE_GAP,
             settings.BUTTON_MARGIN,
         )
         offset = (settings.BUTTON_WIDTH + settings.BUTTON_GAP) // 2

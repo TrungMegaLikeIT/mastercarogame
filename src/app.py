@@ -119,6 +119,10 @@ class App:
                 else:
                     self.flow.save()
             return
+        if event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+            if self.state == ScreenState.GAME:
+                self.flow.undo()
+            return
         self.screens[self.state].handle_event(event)
 
     def step(self):

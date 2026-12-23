@@ -66,6 +66,11 @@ class GameFlow:
         if self.session is not None:
             self.session.ensure_tmp()
 
+    def undo(self):
+        if self.game is not None:
+            return self.game.undo()
+        return False
+
     def save(self):
         """Save into the linked file; a nameless session asks for a name first."""
         if self.session is None:

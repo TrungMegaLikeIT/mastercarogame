@@ -137,6 +137,22 @@ class Board(pygame.sprite.Sprite):
         self._hover = None
         self._redraw()
 
+    def undo(self):
+        """Lùi nước gần nhất, trả lượt cho người vừa đi và xóa trạng thái thắng/hòa."""
+        if not self.moves:
+            return None
+        row, col, player = self.moves.pop()
+        self.grid[row][col] = self.EMPTY
+        self.current_player = player
+        self.last_move = (
+            (self.moves[-1][0], self.moves[-1][1]) if self.moves else None
+        )
+        self.status = self.STATUS_PLAYING
+        self.win_cells = []
+        self._place_anim = 0.0
+        self._redraw()
+        return (row, col, player)
+
     def cell_at(self, pos):
         rect = self.rect
         if not rect.collidepoint(pos):
