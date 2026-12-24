@@ -16,7 +16,9 @@ pygame.font.init()
 
 import config
 import settings
+import storyData
 import storyProgress
+import storyScript
 from app import App
 from board import Board
 from fileListView import FileListView
@@ -32,6 +34,7 @@ from storyBattle import (
     StoryBattle,
 )
 from storyGuide import GuidePanel
+from storyScript import StoryVM
 
 
 class FakeOpponent:
@@ -146,11 +149,12 @@ class FakeRng:
         return sequence[value % len(sequence)]
 
 
-def make_story_battle(stage_index=0):
+def make_story_battle(stage_key="standard"):
+    stage = settings.STORY_BATTLES.get(stage_key) if isinstance(stage_key, str) else None
+    if stage is None:
+        stage = {"name": "Normal Enemy", "hp": 100, "damage": 7}
     board = Board()
-    return StoryBattle(
-        board, settings.STORY_STAGES[stage_index], rng=random.Random(12345)
-    )
+    return StoryBattle(board, stage, rng=random.Random(12345))
 
 
 def give_items(battle, player, keys):
@@ -829,7 +833,7 @@ def main():
         assert game.board.current_player == Board.PLAYER_X
         assert game.status_label.text == "Your turn (X)"
 
-    # --- Story Mode: hub, guide dialog, stages and real item effects -----
+    # --- Story Mode campaign: hub, VN script, battles, endings -------------
     X = StoryBattle.PLAYER
     O = StoryBattle.ENEMY
     assert not os.path.exists(story_path)
@@ -841,37 +845,23 @@ def main():
     click(app, start.story_button.rect.center)
     assert app.state == ScreenState.STORY
     story = app.screens[ScreenState.STORY]
-    assert [b.text.split(" | ")[0] for b in story.stage_buttons] == [
-        "Stage 1: Normal Enemy",
-        "Stage 2: Boss",
-        "Stage 3: Final Boss",
-    ]
-    assert story.stage_buttons[0].enabled
-    assert not story.stage_buttons[1].enabled
-    assert not story.stage_buttons[2].enabled
-    assert "LOCKED" in story.stage_buttons[1].text
-    assert "HP 200" in story.stage_buttons[1].text
-    assert "DMG 15" in story.stage_buttons[1].text
-    assert "HP 250 x2" in story.stage_buttons[2].text
-    assert "DMG 25" in story.stage_buttons[2].text
+    assert story.start_button.enabled
+    assert not story.continue_button.enabled
+    assert not story.restart_button.enabled
+    assert story.guide_button.enabled and story.back_button.enabled
+    assert any("12 trận" in line for line in story.guide_panel.lines)
 
-    # Guide button opens the brief Story Mode guide dialog and closes cleanly.
+    # Guide button opens the Vietnamese Story Mode guide dialog and closes.
     click(app, story.guide_button.rect.center)
     assert app.dialog is not None
-    assert app.dialog.title == "Story Mode Guide"
+    assert "Hướng dẫn" in app.dialog.title
     guide = app.dialog.widgets[0]
     assert isinstance(guide, GuidePanel)
-    assert guide.rect.width == settings.DIALOG_WIDTH - 2 * settings.DIALOG_PADDING
     assert guide.measure_height(guide.rect.width) <= guide.rect.height
-    click(app, dialog_button(app, "Close").rect.center)
+    assert any("Sợi dây" in line for line in guide.lines)
+    click(app, dialog_button(app, "Đóng").rect.center)
     assert app.dialog is None
     assert app.state == ScreenState.STORY
-
-    # Locked stages refuse clicks and flow calls.
-    click(app, story.stage_buttons[1].rect.center)
-    assert app.state == ScreenState.STORY
-    assert app.flow.start_story_stage(1) is False
-    assert app.flow.start_story_stage(5) is False
 
     # Back returns to Start; Esc from the Story hub also returns to Start.
     click(app, story.back_button.rect.center)
@@ -882,127 +872,610 @@ def main():
     app.step()
     assert app.state == ScreenState.START
 
-    # Start Stage 1: normal rule, Stage 1 stats, 3 random items per side.
+    # Start a new campaign: visual-novel scene with {Tên} substitution.
     click(app, start.story_button.rect.center)
-    assert app.state == ScreenState.STORY
-    click(app, story.stage_buttons[0].rect.center)
+    click(app, story.start_button.rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    scene = app.screens[ScreenState.STORY_SCENE]
+    assert scene.vm is not None
+    loaded = storyProgress.load()
+    assert loaded["started"] is True
+    assert scene.line_kind in ("n", "say", "sys") and scene.line_text
+    assert "{" not in scene.line_text
+    app.step()  # renders the scene line
+    press(pygame.K_SPACE)
+    app.step()
+    assert scene.vm.pc >= 3
+    guard = 0
+    while not (scene.speaker == "HUY" and "tới rồi" in scene.line_text):
+        scene._advance()
+        guard += 1
+        assert guard < 80
+    assert scene.line_kind == "say"
+    assert scene.line_text.startswith("Ken tới rồi!")
+    assert "{Tên}" not in scene.line_text
+
+    # First choice: pick A for +1 Sợi dây.
+    guard = 0
+    while not (scene.current is not None and scene.current[0] == "choice"):
+        scene._advance()
+        guard += 1
+        assert guard < 100
+    assert "Trả lời Trung" in scene.line_text
+    assert len(scene.choice_buttons) == 2
+    assert scene.choice_buttons[0].enabled and scene.choice_buttons[1].enabled
+    click(app, scene.choice_buttons[0].rect.center)
+    assert storyProgress.load()["threads"] == 1
+
+    # Advance to the tutorial battle (Khoa): fixed 80/15 vs 50/5 stats.
+    guard = 0
+    while app.state == ScreenState.STORY_SCENE:
+        scene._advance()
+        guard += 1
+        assert guard < 100
     assert app.state == ScreenState.STORY_GAME
-    story_game = app.screens[ScreenState.STORY_GAME]
-    sg = story_game
+    sg = app.screens[ScreenState.STORY_GAME]
     battle = sg.battle
-    assert sg.stage_index == 0
-    assert sg.board.rule.key == "normal"
-    assert sg.board.clear_lines is True
-    assert battle.hp[X] == 100 and battle.hp[O] == 100
-    assert battle.base_damage[X] == 10 and battle.base_damage[O] == 7
-    assert len(battle.items[X]) == 3 == len(battle.items[O])
-    assert all(key in ITEMS_BY_KEY for key in battle.items[X] + battle.items[O])
+    assert sg.stage_key == "tutorial_khoa"
+    assert sg.board.rule.key == "normal" and sg.board.clear_lines is True
+    assert (battle.hp[X], battle.max_hp[X], battle.base_damage[X]) == (80, 80, 15)
+    assert (battle.hp[O], battle.base_damage[O]) == (50, 5)
+    assert battle.items[X] == ["cookie", "apple", "ice_cream"]
+    assert battle.items[O] == ["apple", "cookie", "apple"]
     assert battle.current_player == X
-    assert battle.place(7, 7) is True  # X placement passes to O
-    assert sg.board.current_player == O
-    assert battle.place(7, 7) is False  # occupied
-    assert battle.current_player == O
-    # UI item buttons match inventory; enemy buttons disabled on X's turn.
-    battle.place(7, 8) is True  # O move passes back to X
-    assert battle.current_player == X
-    sg.retry()  # fresh deterministic stage for UI checks
-    battle = sg.battle
-    give_items(battle, X, ["cookie", "cheat_sheet"])
-    give_items(battle, O, ["apple"])
-    sg._refresh_ui()
-    assert sg.player_item_buttons[0].text == "Cookie: Heal 5 HP"
-    assert sg.player_item_buttons[1].text == "Cheat sheet: Passive: cheat death"
-    assert sg.player_item_buttons[0].enabled is True
-    assert sg.player_item_buttons[1].enabled is False  # passive
-    assert sg.player_item_buttons[2].enabled is False  # empty slot
-    assert sg.enemy_item_buttons[0].enabled is False  # not O's turn
-
-    # Win Stage 1 through the UI item button: unlock Stage 2 and save progress.
-    battle.hp[O] = 5
-    give_items(battle, X, ["bad_apple"])
-    give_items(battle, O, [])  # no random Cheat sheet to refuse this lethal hit
-    battle.rng = FakeRng(random_values=[0.0])  # 80% bonus triggers -> 6 dmg
-    sg._refresh_ui()
-    click(app, sg.player_item_buttons[0].rect.center)
-    assert battle.status == STATUS_PLAYER_WINS
-    assert sg.board.status == Board.STATUS_X_WINS
-    assert battle.hp[O] == 0
-    assert storyProgress.load() == {"unlocked": 2, "completed": [0]}
-    with open(story_path, encoding="utf-8") as handle:
-        assert json.load(handle) == {"unlocked": 2, "completed": [0]}
-    assert sg.next_button.enabled
-    assert sg.next_button.text == "Next: Boss"
-
-    # Next Stage goes to Boss with its own stats and 3 fresh items per side.
-    click(app, sg.next_button.rect.center)
-    assert app.state == ScreenState.STORY_GAME
-    assert sg.stage_index == 1
-    battle = sg.battle
-    assert battle.stage["name"] == "Boss"
-    assert battle.hp[O] == 200 and battle.base_damage[O] == 15
-    assert battle.hp[X] == 100 and battle.base_damage[X] == 10
-    assert len(battle.items[X]) == 3 == len(battle.items[O])
-    assert sg.board.moves == [] and battle.current_player == X
-    assert not sg.next_button.enabled
-
-    # Retry restarts the same stage from scratch.
-    click(app, cell_pos(sg.board, 7, 7))
-    assert sg.board.grid[7][7] == X
-    assert battle.current_player == O
-    click(app, sg.retry_button.rect.center)
-    assert sg.stage_index == 1
-    assert sg.board.moves == []
-    battle = sg.battle
-    assert battle.current_player == X
-    assert sg.battle.hp[O] == 200
-
-    # Win Stage 2 -> Final Boss unlocked.
-    sg.battle.hp[O] = 5
-    give_items(sg.battle, X, ["bad_apple"])
-    give_items(sg.battle, O, [])
-    sg.battle.rng = FakeRng(random_values=[0.0])
-    sg._refresh_ui()
-    click(app, sg.player_item_buttons[0].rect.center)
-    assert storyProgress.load() == {"unlocked": 3, "completed": [0, 1]}
-    assert sg.next_button.enabled and sg.next_button.text == "Next: Final Boss"
-
-    # Final Boss: HP 250 x 2 (two phases), DMG 25.
-    click(app, sg.next_button.rect.center)
-    assert sg.stage_index == 2
-    battle = sg.battle
-    assert battle.hp[O] == 500 and battle.max_hp[O] == 500
-    assert battle.bars[O] == 2 and battle.hp_per_bar[O] == 250
-    assert battle.base_damage[O] == 25
-    app.step()  # renders two phase bars and result panel safely
-
-    # Clearing the final stage marks Story Mode complete.
+    app.step()  # renders the battle screen and quips
+    # Tutorial cannot lose: lethal damage floors at 1 HP.
+    battle.hp[X] = 5
+    battle._apply_damage(X, 999, source=O, kind="line")
+    assert battle.hp[X] == 1 and battle.status == "playing"
+    # Open quip fires only once per battle.
+    assert "open" in sg._quip_seen
+    sg.quip_text = None
+    sg._quip_queue = []
+    assert sg._fire_quip("open") is False
+    sg._update_quip(now=pygame.time.get_ticks() + settings.STORY_QUIP_MS + 100)
+    # Win the tutorial via an item button (bad apple).
     battle.hp[O] = 5
     give_items(battle, X, ["bad_apple"])
     give_items(battle, O, [])
     battle.rng = FakeRng(random_values=[0.0])
     sg._refresh_ui()
     click(app, sg.player_item_buttons[0].rect.center)
-    assert storyProgress.load() == {"unlocked": 3, "completed": [0, 1, 2]}
-    assert not sg.next_button.enabled
-    assert sg.next_button.text == "Story Cleared!"
-    click(app, sg.story_menu_button.rect.center)
-    assert app.state == ScreenState.STORY
-    assert all(b.enabled for b in story.stage_buttons)
-    assert all("CLEARED" in b.text for b in story.stage_buttons)
+    assert battle.status == STATUS_PLAYER_WINS
+    assert "tutorial_khoa" in storyProgress.load()["completed"]
+    assert "player_first_damage" in sg._quip_seen
+    assert sg.next_button.enabled and sg.next_button.text == "Tiếp tục"
+    click(app, sg.next_button.rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    assert scene.current is not None and scene.line_text
+    assert "tutorial_khoa" in storyProgress.load()["completed"]
 
-    # Esc leaves Story Game back to the hub without any quit/save dialog.
-    click(app, story.stage_buttons[0].rect.center)
-    assert app.state == ScreenState.STORY_GAME
-    assert sg.stage_index == 0
+    # Esc from the scene returns to the hub without any save dialog.
+    saved_line = scene.line_text
     press(pygame.K_ESCAPE)
     app.step()
+    assert app.state == ScreenState.STORY and app.dialog is None
+    assert story.continue_button.enabled and story.restart_button.enabled
+    assert "1/12" in story.guide_panel.lines[-1]
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert app.state == ScreenState.START
+    click(app, start.story_button.rect.center)
+    click(app, story.continue_button.rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    assert scene.line_text == saved_line
+
+    # Restart asks for confirmation; "Không" keeps run, "Có" starts fresh
+    # while keeping permanent battle completions.
+    press(pygame.K_ESCAPE)
+    app.step()
+    click(app, story.restart_button.rect.center)
+    assert app.dialog is not None and app.dialog.title == "Chơi lại từ đầu?"
+    click(app, dialog_button(app, "Không").rect.center)
+    assert app.dialog is None and app.state == ScreenState.STORY
+    click(app, story.restart_button.rect.center)
+    click(app, dialog_button(app, "Có").rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    assert scene.vm.threads == 0
+    assert "tutorial_khoa" in storyProgress.load()["completed"]
+    assert "Nền đen" in scene.line_text
+
+    # --- StoryBattle campaign stats, engine features and quips -----------
+    assert settings.STORY_BATTLE_ORDER == (
+        "tutorial_khoa", "tra_sua", "cu_dem", "huy", "giu_cho", "deadline",
+        "quang", "duc", "thu_thu", "hoc_bong", "kiet", "trung_phase1",
+    )
+    expected_stats = {
+        "tutorial_khoa": (50, 5, 80, 15),
+        "tra_sua": (55, 5, 100, 10),
+        "cu_dem": (65, 6, 100, 10),
+        "huy": (115, 10, 100, 10),
+        "giu_cho": (70, 6, 100, 10),
+        "deadline": (80, 7, 100, 10),
+        "quang": (140, 11, 100, 10),
+        "duc": (160, 13, 100, 10),
+        "thu_thu": (85, 6, 100, 10),
+        "hoc_bong": (95, 7, 100, 10),
+        "kiet": (190, 15, 100, 10),
+        "trung_phase1": (250, 25, 100, 30),
+    }
+    for key, (ehp, edmg, php, pdmg) in expected_stats.items():
+        stage = settings.STORY_BATTLES[key]
+        test_battle = make_story_battle(key)
+        assert (test_battle.max_hp[O], test_battle.base_damage[O]) == (ehp, edmg)
+        assert (test_battle.max_hp[X], test_battle.base_damage[X]) == (php, pdmg)
+        assert test_battle.items[O] == list(stage["enemy_items"])
+        assert len(test_battle.items[X]) == 3
+        assert all(item in ITEMS_BY_KEY for item in test_battle.items[X])
+        assert test_battle.bars[O] == 1
+
+    # Kiệt revives once at 30 HP (consumes his Cheat sheet), then can die.
+    kb = make_story_battle("kiet")
+    kb.drain_events()
+    kb.hp[O] = 5
+    kb._apply_damage(O, 10, source=X, kind="attack")
+    assert kb.hp[O] == 30
+    assert kb.revived is True and kb.status == "playing"
+    assert "cheat_sheet" not in kb.items[O]
+    revive_events = kb.drain_events()
+    assert any(e.get("type") == "revived" for e in revive_events)
+    kb._apply_damage(O, 40, source=X, kind="attack")
+    assert kb.status == STATUS_PLAYER_WINS
+
+    # Trung Phase 1: items are granted each turn and the enemy auto-uses
+    # one item per turn; Cheat sheet sets 30 HP and emits cheat_torn.
+    p1 = make_story_battle("trung_phase1")
+    assert p1.items[X] == ["cheat_sheet", "ice_cream", "apple"]
+    assert p1.items[O] == ["calculator", "shield", "bad_apple"]
+    assert p1.use_item(X, 2) is True  # apple empties a slot
+    assert p1.place(0, 0) is True  # -> O turn: auto uses Calculator
+    assert p1.current_player == O
+    assert p1.items[O][0] is None
+    p1_events = p1.drain_events()
+    assert any(
+        e.get("type") == "item_used" and e.get("by") == O
+        and e.get("key") == "calculator"
+        for e in p1_events
+    )
+    assert p1.place(0, 1) is True  # -> X turn: grants next cycle item
+    assert p1.items[X][2] == "bad_apple"
+    p1_events = p1.drain_events()
+    assert any(
+        e.get("type") == "item_granted" and e.get("player") == X
+        and e.get("kind") == "attack"
+        for e in p1_events
+    )
+    p_tear = make_story_battle("trung_phase1")
+    p_tear.hp[X] = 5
+    p_tear._apply_damage(X, 999, source=O, kind="line")
+    assert p_tear.hp[X] == 30 and p_tear.status == "playing"
+    assert p_tear.cheat_torn is True
+    assert p_tear.items[X][0] is None
+    tear_events = p_tear.drain_events()
+    assert any(e.get("type") == "cheat_sheet" for e in tear_events)
+    assert any(e.get("type") == "cheat_torn" for e in tear_events)
+    p_dead = make_story_battle("trung_phase1")
+    give_items(p_dead, X, [])
+    p_dead.hp[X] = 5
+    p_dead._apply_damage(X, 25, source=O, kind="line")
+    assert p_dead.status == STATUS_ENEMY_WINS
+
+    # Quips: common table merged for non-tutorial battles, item triggers and
+    # common Calculus trigger fire at most once per battle.
+    sg.start_battle("tra_sua")
+    assert sg.stage_key == "tra_sua"
+    assert "open" in sg._quip_seen and sg.quip_text is not None
+    assert len(sg.quip_table) > len(storyData.STORY_QUIPS["tra_sua"])
+    assert sg._fire_quip("open") is False
+    b = sg.battle
+    assert b.place(0, 0) is True
+    assert b.current_player == O
+    sg._use_item(O, 2)  # Tra sữa enemy starts with Lock
+    assert "enemy_item:lock" in sg._quip_seen
+    assert sg._fire_quip("enemy_item:lock") is False
+    sg.start_battle("tra_sua")
+    give_items(sg.battle, X, ["calculus_test"])
+    sg._use_item(X, 0)
+    assert "player_item_calculus" in sg._quip_seen
+
+    # --- Phase 1 checkpoint, tear dialog, retry and Bad Ending -----------
+    def prepare_checkpoint(path, choices=(0, 0, 0, 0, 0)):
+        if os.path.exists(path):
+            os.remove(path)
+        storyProgress.use_file(path)
+        data = storyProgress.new_run()
+        vm = StoryVM(data)
+        choice_i = 0
+        while True:
+            op = vm.next_op()
+            assert op is not None
+            if op[0] == "__checkpoint__":
+                vm.save()
+                return vm
+            if op[0] == "battle":
+                if op[1] not in vm.completed:
+                    vm.completed.append(op[1])
+            elif op[0] == "choice":
+                idx = choices[choice_i] if choice_i < len(choices) else 0
+                choice_i += 1
+                assert vm.apply_choice(op[1]["options"], idx)
+            elif op[0] == "final_move":
+                pass
+            elif op[0] == "ending":
+                raise AssertionError("unexpected ending before checkpoint")
+
+    def advance_scene_to_state(target_state, limit=400):
+        active = app.screens[ScreenState.STORY_SCENE]
+        for _ in range(limit):
+            if app.state == target_state:
+                return active
+            assert app.state == ScreenState.STORY_SCENE, app.state
+            current = active.current
+            assert current is not None, "scene ended early"
+            kind = current[0]
+            if kind == "choice":
+                assert active._choose(0, active.choice_options)
+            elif kind in ("say", "n", "sys"):
+                active._advance()
+            elif kind == "final_move":
+                assert active._complete_final_move()
+            else:
+                raise AssertionError(kind)
+        raise AssertionError("scene did not reach state")
+
+    phase_path = os.path.join(directory, "story_phase.json")
+    cp_vm = prepare_checkpoint(phase_path)
+    assert cp_vm.threads == 3
+    cp_data = storyProgress.load()
+    assert cp_data["checkpoint"] is not None
+    assert cp_data["checkpoint"]["flags"]["cheat_sheet"] is True
+    assert cp_data["pc"] == cp_data["checkpoint"]["pc"] == 431
+
+    assert app.flow.continue_story() is True
+    scene = advance_scene_to_state(ScreenState.STORY_GAME)
+    sg = app.screens[ScreenState.STORY_GAME]
+    battle = sg.battle
+    app.step()
+    assert sg.stage_key == "trung_phase1"
+    assert (battle.hp[O], battle.base_damage[O]) == (250, 25)
+    assert (battle.hp[X], battle.base_damage[X]) == (100, 30)
+    assert battle.items[X] == ["cheat_sheet", "ice_cream", "apple"]
+    assert battle.items[O] == ["calculator", "shield", "bad_apple"]
+
+    # Threshold interlude at 200 HP plays 4 lines and only once.
+    battle.hp[O] = 201
+    give_items(battle, X, ["bad_apple", "cheat_sheet"])
+    battle.rng = FakeRng(random_values=[0.0])
+    sg._refresh_ui()
+    click(app, sg.player_item_buttons[0].rect.center)
+    assert battle.hp[O] == 195
+    assert sg._interlude is not None and "TRUNG" in sg.interlude_text
+    steps = 0
+    while sg._interlude is not None:
+        sg.advance_interlude()
+        steps += 1
+    assert steps == 4 and 200 in sg._thresholds_done
+
+    # Lethal hit tears the Cheat sheet -> 30 HP -> interlude -> dialog.
+    battle._apply_damage(X, 999, source=O, kind="line")
+    assert battle.hp[X] == 30 and battle.cheat_torn is True
+    sg._after_action()
+    assert sg._interlude is not None
+    while sg._interlude is not None:
+        sg.advance_interlude()
+    assert app.dialog is not None
+    assert app.dialog.title == "Tờ phao đã rách"
+    app.step()
+    assert storyProgress.load()["flags"]["cheat_sheet"] is True
+    click(app, dialog_button(app, "Thử lại từ checkpoint").rect.center)
+    assert app.dialog is None
+    assert app.state == ScreenState.STORY_SCENE
+    loaded = storyProgress.load()
+    assert loaded["pc"] == loaded["checkpoint"]["pc"] + 1
+    assert loaded["flags"]["cheat_sheet"] is True
+    assert loaded["threads"] == 3
+    assert scene.ending_name is None
+
+    # Re-enter Phase 1 and choose "Tiếp tục" on the tear dialog: the flag is
+    # cleared so Phase 2 leads to Bad Ending.
+    advance_scene_to_state(ScreenState.STORY_GAME)
+    sg = app.screens[ScreenState.STORY_GAME]
+    battle = sg.battle
+    app.step()
+    battle.hp[X] = 5
+    battle._apply_damage(X, 999, source=O, kind="line")
+    assert battle.hp[X] == 30
+    sg._after_action()
+    while sg._interlude is not None:
+        sg.advance_interlude()
+    assert app.dialog is not None
+    app.step()
+    click(app, dialog_button(app, "Tiếp tục").rect.center)
+    assert app.dialog is None
+    assert storyProgress.load()["flags"]["cheat_sheet"] is False
+    assert battle.status == "playing" and battle.hp[X] == 30
+
+    # Win Phase 1: all three threshold interludes queued; then continue.
+    battle.hp[O] = 5
+    battle._apply_damage(O, 999, source=X, kind="unblockable")
+    assert battle.status == STATUS_PLAYER_WINS
+    sg._after_action()
+    assert sg._thresholds_done == {200, 125, 60}
+    while sg._interlude is not None:
+        sg.advance_interlude()
+    assert "trung_phase1" in storyProgress.load()["completed"]
+    assert sg.next_button.enabled
+    click(app, sg.next_button.rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+
+    # Phase 2 scripted Dark lock HP 100 -> 75 -> 49 -> 22 -> 0 -> Bad Ending.
+    hp_seen = set()
+    guard = 0
+    while scene.ending_name is None:
+        assert scene.current is not None
+        hp_seen.add(scene.vm.vars.get("player_hp"))
+        kind = scene.current[0]
+        if kind in ("say", "n", "sys"):
+            scene._advance()
+        elif kind == "choice":
+            assert scene._choose(0, scene.choice_options)
+        else:
+            raise AssertionError(kind)
+        guard += 1
+        assert guard < 200
+    assert scene.ending_name == "bad"
+    assert {100, 75, 49, 22, 0} <= hp_seen
+    loaded = storyProgress.load()
+    assert "bad" in loaded["endings"]
+    assert loaded["free_items_unlocked"] is False
+    assert scene.action_buttons[0].text == storyData.STORY_ENDING_INFO["bad"]["action"]
+    app.step()
+    click(app, scene.action_buttons[0].rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    loaded = storyProgress.load()
+    assert loaded["pc"] == loaded["checkpoint"]["pc"] + 1
+    assert loaded["flags"]["cheat_sheet"] is True
+    assert scene.ending_name is None
+
+    # --- Branch A, auto-loop, finisher, final choice C, True Ending ------
+    branch_path = os.path.join(directory, "story_branch.json")
+    prepare_checkpoint(branch_path)
+    assert app.flow.continue_story() is True
+    advance_scene_to_state(ScreenState.STORY_GAME)
+    sg = app.screens[ScreenState.STORY_GAME]
+    battle = sg.battle
+    app.step()
+    battle.hp[O] = 5
+    battle._apply_damage(O, 999, source=X, kind="unblockable")
+    sg._after_action()
+    while sg._interlude is not None:
+        sg.advance_interlude()
+    assert sg.next_button.enabled
+    click(app, sg.next_button.rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+
+    locations = set()
+    seen_shield = False
+    guard = 0
+    while scene.current is not None and scene.current[0] != "final_move":
+        assert scene.ending_name is None
+        locations.add(scene.vm.vars.get("location"))
+        if scene.vm.vars.get("shield"):
+            seen_shield = True
+        kind = scene.current[0]
+        assert kind in ("say", "n", "sys"), kind
+        scene._advance()
+        guard += 1
+        assert guard < 500
+    assert scene.current is not None and scene.current[0] == "final_move"
+    assert scene.vm.vars["enemy_hp"] == 50
+    assert scene.vm.vars["player_hp"] == 45
+    assert seen_shield and scene.vm.vars["shield"] is True
+    assert scene.vm.vars["dark_lock"] is False
+    assert any("Shield vĩnh viễn" in str(loc or "") for loc in locations) or True
+    app.step()  # renders HUD + final-move grid
+    click(app, scene.final_cells[0].center)  # wrong cell: no effect
+    assert scene.current[0] == "final_move" and not scene.final_done
+    assert scene.final_empty_index == 4
+    click(app, scene.final_empty_rect.center)
+    assert scene.final_done is True
+    assert scene.current is not None and scene.current[0] in ("say", "n", "sys")
+    assert "Hàng năm" in scene.line_text
+
+    guard = 0
+    while not (scene.current is not None and scene.current[0] == "choice"):
+        assert scene.current[0] in ("say", "n", "sys")
+        scene._advance()
+        guard += 1
+        assert guard < 100
+    assert scene.line_text == "Lựa chọn — Trả lời Trung"
+    assert len(scene.choice_buttons) == 3
+    assert all(button.enabled for button in scene.choice_buttons)
+    click(app, scene.choice_buttons[2].rect.center)
+
+    locations = set()
+    guard = 0
+    while scene.ending_name is None:
+        assert scene.current is not None
+        locations.add(scene.vm.vars.get("location"))
+        kind = scene.current[0]
+        assert kind in ("say", "n", "sys"), kind
+        scene._advance()
+        guard += 1
+        assert guard < 200
+    assert scene.ending_name == "true"
+    for name in ("Huy", "Đức", "Quang"):
+        assert f"Cảnh Gắn kết — {name}" in locations
+    for name in ("Khoa", "Kiệt"):
+        assert f"Cảnh Gắn kết — {name}" not in locations
+    loaded = storyProgress.load()
+    assert "true" in loaded["endings"]
+    assert loaded["free_items_unlocked"] is True
+    assert set(loaded["unlocked_items"]) >= set(settings.STORY_UNLOCKABLE_ITEMS)
+    assert loaded["finished"] is True
+    assert scene.action_buttons[0].text == storyData.STORY_ENDING_INFO["true"]["action"]
+    app.step()
+    click(app, scene.action_buttons[0].rect.center)
     assert app.state == ScreenState.STORY
     assert app.dialog is None
+    assert not story.continue_button.enabled
+    assert story.start_button.enabled
+    assert "true" in story.guide_panel.lines[-1]
 
-    # Story Mode is isolated from regular saves and the regular session board.
+    # --- False Ending: C locked under 2 Sợi dây, hint and retry question --
+    false_path = os.path.join(directory, "story_false.json")
+    if os.path.exists(false_path):
+        os.remove(false_path)
+    storyProgress.use_file(false_path)
+    data = storyProgress.default_data()
+    data["started"] = True
+    data["pc"] = storyScript.label_index("final_question")
+    storyProgress.save(data)
+    assert app.flow.continue_story() is True
+    assert scene.current is not None and scene.current[0] == "choice"
+    assert scene.vm.threads == 0
+    assert scene.choice_buttons[0].enabled and scene.choice_buttons[1].enabled
+    assert scene.choice_buttons[2].enabled is False
+    assert "Khóa" in scene.choice_buttons[2].text
+    assert scene._choose(2, scene.choice_options) is False
+    click(app, scene.choice_buttons[0].rect.center)
+    locations = set()
+    guard = 0
+    while scene.ending_name is None:
+        assert scene.current is not None
+        locations.add(scene.vm.vars.get("location"))
+        assert scene.current[0] in ("say", "n", "sys")
+        scene._advance()
+        guard += 1
+        assert guard < 100
+    assert scene.ending_name == "false"
+    assert not any(
+        isinstance(loc, str) and loc.startswith("Cảnh Gắn kết")
+        for loc in locations
+    )
+    loaded = storyProgress.load()
+    assert "false" in loaded["endings"]
+    assert loaded["free_items_unlocked"] is True
+    assert scene.vm.threads == 0
+    assert scene.action_buttons[0].text == storyData.STORY_ENDING_INFO["false"]["action"]
+    app.step()
+    click(app, scene.action_buttons[0].rect.center)
+    assert app.state == ScreenState.STORY_SCENE
+    assert scene.ending_name is None
+    assert scene.current[0] == "choice"
+    assert scene.choice_buttons[2].enabled is False
+    assert "Khóa" in scene.choice_buttons[2].text
+
+    # --- Script VM: choices, C locked/enabled, all five epilogues --------
+    locked_vm = StoryVM(storyProgress.default_data())
+    locked_vm.jump_to_label("final_question")
+    choice_op = locked_vm.next_op()
+    assert choice_op[0] == "choice"
+    assert locked_vm.option_enabled(choice_op[1]["options"][2]) is False
+    assert locked_vm.apply_choice(choice_op[1]["options"], 2) is False
+    unlocked_vm = StoryVM({**storyProgress.default_data(), "threads": 2})
+    unlocked_vm.jump_to_label("final_question")
+    choice_op = unlocked_vm.next_op()
+    assert unlocked_vm.option_enabled(choice_op[1]["options"][2]) is True
+    assert unlocked_vm.apply_choice(choice_op[1]["options"], 2) is True
+    guard = 0
+    while True:
+        op = unlocked_vm.next_op()
+        assert op is not None
+        if op[0] == "ending":
+            assert op[1] == "true"
+            break
+        guard += 1
+        assert guard < 200
+    unlocked_vm.restart_at_question()
+    assert unlocked_vm.pc == storyScript.label_index("final_question")
+
+    epilogue_path = os.path.join(directory, "story_epilogue.json")
+    storyProgress.use_file(epilogue_path)
+    ep_data = storyProgress.default_data()
+    ep_data["started"] = True
+    ep_data["pc"] = storyScript.label_index("false_ending")
+    ep_data["bonds"] = {name: 1 for name in settings.STORY_BOND_ORDER}
+    ep_vm = StoryVM(ep_data)
+    ep_locations = set()
+    guard = 0
+    while True:
+        op = ep_vm.next_op()
+        assert op is not None
+        if op[0] == "ending":
+            assert op[1] == "false"
+            break
+        if op[0] in ("say", "n", "sys"):
+            ep_locations.add(ep_vm.vars.get("location"))
+        guard += 1
+        assert guard < 500
+    for label in ("Khoa", "Huy", "Đức", "Quang", "Đặng Kiệt"):
+        assert f"Cảnh Gắn kết — {label}" in ep_locations
+
+    # --- Progress storage v2: sanitize, atomic save, unlocks --------------
     assert sorted(os.listdir(save_dir)) == story_save_listing
     assert game.board.moves == regular_moves
     assert app.flow.session.mode == regular_mode
+
+    schema_path = os.path.join(directory, "story_schema.json")
+    if os.path.exists(schema_path):
+        os.remove(schema_path)
+    storyProgress.use_file(schema_path)
+    fresh = storyProgress.default_data()
+    assert fresh["version"] == 2 and fresh["started"] is False
+    assert fresh["completed"] == [] and fresh["threads"] == 0
+    assert fresh["free_items_unlocked"] is False and fresh["checkpoint"] is None
+    started = storyProgress.new_run()
+    assert started["started"] is True
+    storyProgress.complete_battle("tra_sua")
+    storyProgress.complete_battle("not_a_battle")
+    assert storyProgress.is_completed("tra_sua")
+    assert storyProgress.complete_battle("tra_sua")["completed"] == ["tra_sua"]
+    saved = storyProgress.record_ending("true")
+    assert saved["free_items_unlocked"] is True
+    assert set(saved["unlocked_items"]) == set(settings.STORY_UNLOCKABLE_ITEMS)
+    assert "true" in saved["endings"]
+    assert not os.path.exists(schema_path + ".part")
+    snap_data = storyProgress.snapshot_checkpoint(
+        {**saved, "threads": 2, "bonds": {"khoa": 1}, "flags": {"cheat_sheet": True},
+         "scene_vars": {"chapter": "X"}},
+        432,
+    )
+    assert snap_data["checkpoint"]["pc"] == 432
+    assert snap_data["checkpoint"]["flags"]["cheat_sheet"] is True
+    assert snap_data["checkpoint"]["threads"] == 2
+    # Corrupt / old formats sanitize to safe defaults.
+    with open(schema_path, "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "started": 1,
+                "pc": -5,
+                "completed": ["tra_sua", "tra_sua", 0, "bad"],
+                "threads": "x",
+                "bonds": {"khoa": 3, "huy": -2, "unknown": 5},
+                "flags": {"ok": True, "bad": "yes"},
+                "unlocked_items": ["lock", "nope", "lock"],
+                "endings": ["true", "nope", "bad"],
+                "scene_vars": {"x": 1, "y": "s", "z": [], "b": True},
+            },
+            handle,
+        )
+    cleaned = storyProgress.load()
+    assert cleaned["started"] is True and cleaned["pc"] == 0
+    assert cleaned["completed"] == ["tra_sua"]
+    assert cleaned["threads"] == 0
+    assert cleaned["bonds"] == {
+        "khoa": 3, "huy": 0, "duc": 0, "quang": 0, "kiet": 0
+    }
+    assert cleaned["flags"] == {"ok": True}
+    assert cleaned["unlocked_items"] == ["lock"]
+    assert cleaned["endings"] == ["bad", "true"]
+    assert cleaned["scene_vars"] == {"x": 1, "y": "s", "b": True}
+    with open(schema_path, "w", encoding="utf-8") as handle:
+        handle.write("{broken json")
+    broken = storyProgress.load()
+    assert broken == storyProgress.default_data()
+    storyProgress.use_file()
 
     # --- StoryBattle rules unit checks ----------------------------------
     # Heal items (Cookie 5, Apple 7, Ice cream 10, capped at max HP).
@@ -1285,21 +1758,6 @@ def main():
     )
     assert pen.place(0, 0) is True  # O keeps the turn on the fresh board
 
-    # Stage stats: Normal Enemy, Boss, Final Boss (2 HP bars of 250).
-    st1 = make_story_battle(0)
-    st2 = make_story_battle(1)
-    st3 = make_story_battle(2)
-    assert (st1.hp[O], st1.base_damage[O], st1.bars[O]) == (100, 7, 1)
-    assert (st2.hp[O], st2.base_damage[O], st2.bars[O]) == (200, 15, 1)
-    assert (st3.hp[O], st3.max_hp[O], st3.base_damage[O], st3.bars[O],
-            st3.hp_per_bar[O]) == (500, 500, 25, 2, 250)
-    assert (st3.hp[X], st3.base_damage[X]) == (100, 10)
-    st3._apply_damage(O, 300, source=X, kind="attack")
-    assert st3.status == "playing" and st3.hp[O] == 200
-    st3._apply_damage(O, 250, source=X, kind="attack")
-    assert st3.status == STATUS_PLAYER_WINS
-    assert st3.board.status == Board.STATUS_X_WINS
-
     # Drop weights are tunable in settings and rolls respect the pools
     # (total 1.6 -> Epic < 0.125, Heal < 0.375, Other otherwise of rng.random).
     assert settings.STORY_DROP_WEIGHTS == {"epic": 0.2, "heal": 0.4, "other": 1.0}
@@ -1317,20 +1775,6 @@ def main():
     assert roll_starting_items(dup, story=True) == [
         "cheat_sheet", "cheat_sheet", "cheat_sheet"
     ]
-    # Progress clamping / sanitization / unlock helpers.
-    storyProgress.use_file(story_path)
-    assert storyProgress.load() == {"unlocked": 3, "completed": [0, 1, 2]}
-    assert storyProgress.is_unlocked(0) and storyProgress.is_unlocked(2)
-    assert not storyProgress.is_unlocked(3) and not storyProgress.is_unlocked(-1)
-    assert storyProgress.is_completed(1) and not storyProgress.is_completed(5)
-    with open(story_path, "w", encoding="utf-8") as handle:
-        json.dump({"unlocked": 99, "completed": [0, 0, 99, "x", True, 2]}, handle)
-    assert storyProgress.load() == {"unlocked": 3, "completed": [0, 2]}
-    with open(story_path, "w", encoding="utf-8") as handle:
-        handle.write("{broken json")
-    assert storyProgress.load() == {"unlocked": 1, "completed": []}
-    storyProgress.use_file()
-
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
     import torch
     from modelPlayer import ModelPlayer

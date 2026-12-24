@@ -9,11 +9,13 @@ from Button import Button
 class Dialog(Screen):
     """Modal overlay: dimmed screen, dark cyberpunk panel, title, widgets and buttons."""
 
-    def __init__(self, title, actions=(), widgets=(), unicode=False, height=None):
+    def __init__(self, title, actions=(), widgets=(), unicode=False, height=None,
+                 width=None, button_width=None):
         super().__init__()
         self.title = title
-        self.width = settings.DIALOG_WIDTH
+        self.width = width or settings.DIALOG_WIDTH
         self.height = height or settings.DIALOG_HEIGHT
+        self.button_width = button_width or settings.SMALL_BUTTON_WIDTH
         self.panel = self._build_panel(self.width, self.height)
         self.buttons = []
         for text, callback in actions:
@@ -21,7 +23,7 @@ class Dialog(Screen):
                 Button(
                     text,
                     callback,
-                    width=settings.SMALL_BUTTON_WIDTH,
+                    width=self.button_width,
                     height=settings.SMALL_BUTTON_HEIGHT,
                     font_size=settings.SMALL_FONT_SIZE,
                     unicode=unicode,
@@ -46,7 +48,7 @@ class Dialog(Screen):
         center_y = surface.get_height() // 2
         panel_top = center_y - self.height // 2
         panel_bottom = center_y + self.height // 2
-        step_x = settings.SMALL_BUTTON_WIDTH + settings.BUTTON_GAP
+        step_x = self.button_width + settings.BUTTON_GAP
         step_y = settings.SMALL_BUTTON_HEIGHT + settings.BUTTON_GAP
         columns = max(1, (self.width - 2 * settings.BUTTON_GAP) // step_x)
         rows = max(1, (len(self.buttons) + columns - 1) // columns)

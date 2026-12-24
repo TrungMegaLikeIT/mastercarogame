@@ -22,9 +22,10 @@ function specs, the 25 answered questions).
   `StartScreen`/`ModeScreen`/`SettingScreen`/`GameScreen` and `Dialog` inherit `Screen`. Never grow
   these chains deeper (`Dialog` has **no** subclasses — it is configured through `actions`/`widgets`).
 - **Scene switching uses the `ScreenState` enum + pre-created screen objects — never boolean flags.**
-  All screens (including `StoryScreen` and `StoryGameScreen`) are built once in `App.__init__`; a
-  transition only changes `App.state` (plus `SettingScreen.configure(source_state)`, `StoryScreen.refresh()`,
-  `BotScreen.refresh()`). A modal is the object `App.dialog` (`None | Dialog`), not a boolean.
+  All screens (including `StoryScreen`, `StorySceneScreen` and `StoryGameScreen`) are built once in
+  `App.__init__`; a transition only changes `App.state` (plus
+  `SettingScreen.configure(source_state)`, `StoryScreen.refresh()`, `BotScreen.refresh()` and
+  `StorySceneScreen.start_new()`/`resume()`). A modal is the object `App.dialog` (`None | Dialog`), not a boolean.
 - Every visual comes from `assets.load()` (Kenney pack in `assets/`). Button labels are **rendered at
   runtime** (`Button.text`, font from `assets.font`) over 9-sliced `assets/ui/buttons/<color>_<style>.png`
   — never draw extra text on a baked-label image (the old `btn_*.png` are history, in `assets/removed/`).
@@ -35,8 +36,8 @@ function specs, the 25 answered questions).
 - `app.py` — `App(store=None, opponent=None)`: window, main loop, event routing (`handle_event`/
   `handle_key`), dialog overlay, `navigate()`, `in_game()`. While in GAME with no dialog it calls
   `GameScreen.play_opponent_turn()` each frame.
-- `states.py` — `ScreenState` enum (START, MODE, SETTINGS, GAME) and `PlayMode` enum
-  (COMPUTER, SELF_PLAY) with `from_save()`.
+- `states.py` — `ScreenState` enum (START, MODE, SETTINGS, GAME, STORY, STORY_SCENE,
+  STORY_GAME) and `PlayMode` enum (COMPUTER, SELF_PLAY) with `from_save()`.
 - `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
   cached background.
 - `startScreen.py` — New Game (→ mode screen) / Continue / Settings.
@@ -56,26 +57,50 @@ function specs, the 25 answered questions).
 - `label.py` — text `Label` sprite (`unicode=True` for Vietnamese text).
 - `Button.py` — runtime-text button (9-slice, hover, disabled, `unicode`, `_fit_text` elision).
 - `TextBox.py` — generic editable text box (caption, max length, `on_change`, blinking cursor).
-- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom height).
+- `dialog.py` — generic modal `Dialog(Screen)` (title, `actions`, arbitrary `widgets`, custom
+  `height`/`width`/`button_width`).
 - `fileListView.py` — scrollable save list: name + date + rule, Rename/Delete pills, wheel +
   draggable scrollbar.
 - `flow.py` — `GameFlow`: mode/rule picker (`choose_mode`, `choose_rule(mode)`), new game
-  (`new_game(rule, mode)`), continue, save / save as, leave guard, autosave tick.
+  (`new_game(rule, mode)`), continue, save / save as, leave guard, autosave tick. Story campaign
+  navigation: `open_story()`, `new_story()`, `continue_story()`, `enter_story_battle(key)`,
+  `finish_story_battle(key, won)`, `retry_story_checkpoint()`, `story_tear_continue()`,
+  `finish_story_ending(name)`.
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `mode`, `dirty`, `ensure_tmp()`, save,
   autosave; every saved state includes `"mode"`.
 - `items.py` — Story Mode item catalog (`ItemDef`, 13 items), drop groups (Epic / Heal / Other),
   `roll_item()` / `roll_starting_items()` with weights in `settings.STORY_DROP_WEIGHTS`.
-- `storyProgress.py` — `user_data/story.json` progress (`{unlocked, completed}`), `load()`, `save()`,
-  `is_unlocked()`, `is_completed()`, `complete_stage()`, test hook `use_file()`.
-- `storyBattle.py` — `StoryBattle` rules engine: HP/DMG/Combo per side, 3 item slots each, Line of 5
-  damage + erase, `use_item()` (real effects for all 13 items), Lock/Dark lock turns, Chocolate bar
-  blocking, Can't-move penalty + board reset, Final Boss multi-bar HP, status synced to `Board`.
-- `storyGuide.py` — `GuidePanel` wrapped bullet widget, full `GUIDE_LINES` and brief `SUMMARY_LINES`.
-- `storyScreen.py` — `StoryScreen` hub: brief guide panel, Guide dialog, 3 stage buttons (locked/cleared)
-  from `storyProgress`, Back to Start.
-- `storyGameScreen.py` — `StoryGameScreen`: board (`clear_lines=True`, Normal rule), HP/Combo/DMG/item
-  panels, item buttons, End Turn, Save-less flow, result overlay; records cleared stage once on win.
-  Story battles never touch `flow.session`, SaveStore or Continue.
+- `storyProgress.py` — `user_data/story.json` progress v2: `started`, `pc`, `completed` battle keys,
+  `threads`, `bonds`, `flags`, `unlocked_items`, `endings`, `free_items_unlocked`, `finished`,
+  `scene_vars`, `checkpoint`. `load()`/`save()` (atomic `.part`), `default_data()`, `new_run()`,
+  `is_completed(key)`, `complete_battle(key)`, `record_ending(name)` (False/True endings set
+  `free_items_unlocked` and unlock `STORY_UNLOCKABLE_ITEMS`), `snapshot_checkpoint(data, pc)`, test
+  hook `use_file()`.
+- `storyData.py` — authoritative campaign script (`STORY_BODY`), bond epilogues (`EPILOGUE_OPS`),
+  per-battle quip tables (`STORY_QUIPS`, `COMMON_QUIPS`), interludes (`STORY_INTERLUDES`) and ending
+  metadata (`STORY_ENDING_INFO`).
+- `storyScript.py` — compiles `STORY_BODY` into flat tuple `PROGRAM` + label map (`compile_story`,
+  `label_index`, `eval_predicate`, `substitute`/`format_line`/`op_to_string`) and `StoryVM`: executes
+  non-blocking ops, returns blocking dialogue/choice/battle/final_move/ending/checkpoint ops,
+  applies choice threads/bonds, jumps to labels, `restart_at_question()`, `to_data()`/`save()`.
+- `storyBattle.py` — `StoryBattle` rules engine: stage-specific fixed HP/DMG/items, HP/DMG/Combo per
+  side, 3 item slots each, Line of 5 damage + erase, `use_item()` (real effects for all 13 items),
+  Lock/Dark lock turns, Chocolate bar blocking, Can't-move penalty + board reset, Final Boss multi-bar
+  HP, Cheat sheet/Kiệt revive/tear/`cannot_lose`, per-turn item grants/auto enemy item, event queue
+  (`drain_events()`), status synced to `Board`.
+- `storyGuide.py` — `GuidePanel` wrapped bullet widget, full Vietnamese `GUIDE_LINES` and brief
+  `SUMMARY_LINES`.
+- `storyScreen.py` — `StoryScreen` hub: title `STORY_TITLE`, brief guide panel + dynamic progress
+  summary, Start/Continue/Restart (confirm dialog)/Guide dialog/Back buttons.
+- `storySceneScreen.py` — `StorySceneScreen` visual-novel screen: `start_new()`/`resume()` drive the
+  `StoryVM`; renders chapter/location, `{Tên}`-substituted dialogue (Speaker/HỆ THỐNG/narration),
+  choice buttons (locked C hint when threads < 2), interactive `final_move` 5-cell board, scripted
+  HUD for Phase 2/Nhánh A, endings/credits panel with False/True/Bad actions; advances on
+  click/Space/Enter and number keys.
+- `storyGameScreen.py` — `StoryGameScreen`: `start_battle(stage_key)` with board (`clear_lines=True`,
+  Normal rule), HP/Combo/DMG/item panels, item buttons, End Turn, Save-less flow; scripted quips
+  (once per battle), blocking interludes (Space/Enter/click), Phase 1 tear dialog, result overlay,
+  Continue/Retry buttons. Story battles never touch `flow.session`, SaveStore or Continue.
 - `docs/AI_ITEM_TRAINING_PLAN.md` — plan for training an AI that uses items in Story Mode (MDP,
   state/action encoding, architecture, PPO curriculum, evaluation, integration).
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
@@ -126,17 +151,28 @@ function specs, the 25 answered questions).
 - Hotkeys: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Esc** quit flow (menus: back), **F11**
   fullscreen.
 - **Story Mode** (separate from PvP / Vs AI): Start button `Story Mode` opens the hub
-  (`ScreenState.STORY`) with a brief guide panel, `Guide` dialog (full rules), 3 sequential stages
-  (`Normal Enemy` 100 HP / 7 DMG, `Boss` 200 HP / 15 DMG, `Final Boss` 250 × 2 HP / 25 DMG) and
-  Back. Winning a stage unlocks the next and persists `{unlocked, completed}` in
-  `user_data/story.json`; locked stages are disabled; stages are played as local 2-player on a
-  Normal-rule board (`Board.clear_lines=True`). Story battles use `StoryBattle`: HP 100 / DMG 10
-  for Player X, per-side Combo, 3 random item slots per side, max 1 item per turn (real effects,
-  see spec), Line of 5 deals base DMG + Combo then erases the line, no-score turns reset that
-  side's Combo, full board without a line costs `2 × enemy base DMG` and resets the board. Lock
-  locks the opponent's move (items + End Turn allowed); Dark lock skips their whole next turn.
-  Story games are not saved to Continue and do not touch `flow.session`; Esc leaves Story Game to
-  the hub and Esc in the hub returns to Start.
+  (`ScreenState.STORY`) with brief guide panel, Start/Continue/Restart confirm/Guide dialog/Back and
+  progress summary. The full scripted campaign (`kich_ban_storymode_day_du.docx`, transcribed into
+  `storyData.STORY_BODY`) alternates visual-novel scenes (`STORY_SCENE`) and 12 local 2-player
+  battles (`STORY_GAME`, keyed by `tutorial_khoa`, `tra_sua`, `cu_dem`, `huy`, `giu_cho`, `deadline`,
+  `quang`, `duc`, `thu_thu`, `hoc_bong`, `kiet`, `trung_phase1`; fixed stats/items in
+  `settings.STORY_BATTLES`). Dialogue substitutes `{Tên}` with the configured username; choices add
+  hidden points `threads` (Sợi dây) and per-character `bonds` (Khoa/Huy/Đức/Quang/Kiệt). Per-battle
+  quips fire at most once via triggers; Kiệt revives once to 30 HP; Phase 1 (Trung 250 HP/25 DMG,
+  player 100 HP/30 DMG per line) has HP-threshold interludes (200/125/60), per-turn item granting and
+  enemy auto-item use, plus Cheat sheet tear to 30 HP and dialog choice (retry checkpoint before
+  Phase 1 vs continue). Checkpoint is persisted in `storyProgress`; Phase 2 is a scripted 4-turn
+  Dark lock sequence leading to Bad Ending (restores checkpoint), while a surviving Cheat sheet
+  enters Nhánh A (5 ally gift turns, auto-loop, ≤50 HP finisher `final_move` placing the fifth stone),
+  then final choice A/B → False Ending or C (requires ≥2 Sợi dây) → True Ending; bond scenes
+  precede credits for characters with ≥1 bond. False/True endings unlock all `STORY_UNLOCKABLE_ITEMS`
+  and set `free_items_unlocked`; Bad Ending does not. Progress lives in `user_data/story.json` v2.
+  Story battles use `StoryBattle`: HP 100 / DMG 10 defaults, per-side Combo, 3 item slots, max 1
+  item per turn (real effects for all 13 items), Line of 5 deals DMG + Combo then erases the line,
+  no-score turns reset that side's Combo, full board without a line costs `2 × enemy base DMG` and
+  resets the board; Lock locks the opponent's move (items + End Turn allowed), Dark lock skips their
+  whole turn, Chocolate bar blocks items. Story screens never save to Continue and do not touch
+  `flow.session`; Esc in Story Game/Scene returns to the hub and Esc in the hub returns to Start.
 
 ## Gotchas
 - `Kenney Future.ttf` has **no Vietnamese diacritics** — user text (username, file names, "Tự chơi")

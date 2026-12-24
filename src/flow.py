@@ -25,6 +25,7 @@ class GameFlow:
         self.session = None
         self.game = None
         self.story_game = None
+        self.story_scene = None
 
     def set_game(self, game):
         self.game = game
@@ -33,17 +34,77 @@ class GameFlow:
     def set_story_game(self, story_game):
         self.story_game = story_game
 
+    def set_story_scene(self, story_scene):
+        self.story_scene = story_scene
+
     # -- Story Mode -------------------------------------------------------
     def open_story(self):
         self.navigate(ScreenState.STORY)
 
-    def start_story_stage(self, index):
-        """Start an unlocked Story Mode stage (not linked to Save/Continue)."""
-        if self.story_game is None or not storyProgress.is_unlocked(index):
+    def new_story(self):
+        storyProgress.new_run()
+        if self.story_scene is not None:
+            self.story_scene.start_new()
+        self.navigate(ScreenState.STORY_SCENE)
+        return True
+
+    def continue_story(self):
+        data = storyProgress.load()
+        if not data["started"] or self.story_scene is None:
             return False
-        self.story_game.start_stage(index)
+        self.story_scene.resume()
+        self.navigate(ScreenState.STORY_SCENE)
+        return True
+
+    def enter_story_battle(self, stage_key):
+        if stage_key not in settings.STORY_BATTLES or self.story_game is None:
+            return False
+        self.story_game.start_battle(stage_key)
         self.navigate(ScreenState.STORY_GAME)
         return True
+
+    def finish_story_battle(self, stage_key, won):
+        if won:
+            storyProgress.complete_battle(stage_key)
+        if self.story_scene is not None:
+            self.story_scene.resume()
+        self.navigate(ScreenState.STORY_SCENE)
+        return True
+
+    def retry_story_checkpoint(self):
+        data = storyProgress.load()
+        checkpoint = data.get("checkpoint")
+        if not checkpoint:
+            return False
+        data["pc"] = checkpoint["pc"]
+        data["threads"] = checkpoint["threads"]
+        data["bonds"] = dict(checkpoint["bonds"])
+        data["flags"] = dict(checkpoint["flags"])
+        data["unlocked_items"] = sorted(
+            set(data["unlocked_items"]) | set(checkpoint["unlocked_items"])
+        )
+        data["scene_vars"] = dict(checkpoint.get("scene_vars", {}))
+        storyProgress.save(data)
+        self.close_dialog()
+        if self.story_scene is not None:
+            self.story_scene.resume()
+        self.navigate(ScreenState.STORY_SCENE)
+        return True
+
+    def story_tear_continue(self):
+        data = storyProgress.load()
+        data["flags"]["cheat_sheet"] = False
+        storyProgress.save(data)
+        self.close_dialog()
+        return data
+
+    def finish_story_ending(self, name):
+        data = storyProgress.record_ending(name)
+        if name == "true":
+            data["finished"] = True
+            storyProgress.save(data)
+            data = storyProgress.load()
+        return data
 
     # -- starting / continuing -------------------------------------------
     def choose_mode(self):

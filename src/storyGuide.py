@@ -5,30 +5,37 @@ import assets
 import settings
 
 GUIDE_LINES = (
-    "3 stages in order: Normal Enemy -> Boss -> Final Boss. Win a stage to "
-    "unlock the next one; progress is saved automatically.",
-    "Normal rule: place 5 in a row. A Line of 5 deals your base DMG + current "
-    "Combo, then erases that line from the board.",
-    "Combo starts at 0 per side: each Line of 5 adds current Combo to damage "
-    "then raises Combo by 1. Ending a turn without a Line of 5 resets your "
-    "Combo to 0.",
-    "Each side has HP and 3 independent item slots filled with random items at "
-    "the start. Use at most 1 item per turn - all item effects are real "
-    "(heal, attack, shield, lock, erase...).",
-    "Cheat sheet is passive and refuses death once. If you cannot move, take "
-    "2x enemy base DMG and the board resets. Final Boss has 2 HP bars "
-    "(250 x 2).",
-    "Both sides are human-controlled here (AI item usage is not integrated "
-    "yet). HP 0 loses the battle; winning the final stage clears Story Mode.",
+    "STORY MODE — VÁN CỜ KHÔNG CHỊU TÀN: hành trình cốt truyện gồm 12 trận "
+    "(tutorial Khoa, 8 trận thường/boss, Đặng Kiệt và Trung). Mỗi trận có chỉ "
+    "số và item khởi đầu cố định theo kịch bản.",
+    "Luật thường: xếp 5 quân liên tiếp (ngang, dọc, chéo) tạo Hàng 5, gây "
+    "sát thương = DMG cơ bản + Combo hiện tại rồi xóa hàng đó. Không tạo được "
+    "hàng trong lượt thì Combo về 0.",
+    "Mỗi bên có 3 ô item, mỗi lượt dùng tối đa 1 món. Item có hiệu ứng thật: "
+    "Cookie hồi 5, Táo hồi 7, Kem hồi 10; Táo thối gây 4 (80% thêm 2); "
+    "Calculus test gây 10 cho cả hai; MU Jersey gây 20 ngẫu nhiên; Shield đỡ "
+    "đòn kế tiếp; Holy water giảm 2 sát thương; Calculator xóa 1 quân; Lock "
+    "khóa nước đi; Dark lock bỏ cả lượt; Chocolate bar xóa mọi hiệu ứng và "
+    "khóa item cả hai bên.",
+    "Cheat sheet bị động cứu chết một lần (HP về 1, hoặc 30 trong trận cuối). "
+    "Hết nước đi thì chịu 2 x DMG đối phương và xóa bàn.",
+    "Bạn là X (người chơi), đối thủ là O (người chơi thứ hai ngồi cùng máy). "
+    "Thắng trận để đi tiếp câu chuyện. Thua có thể Thử lại; riêng Trung Phase "
+    "1 có checkpoint và lựa chọn khi Tờ phao rách.",
+    "Lựa chọn trong truyện ẩn điểm: Sợi dây và Gắn kết từng nhân vật (Khoa, "
+    "Huy, Đức, Quang, Kiệt). Chúng mở khóa lựa chọn C ở câu hỏi cuối, cảnh "
+    "Gắn kết trước credits và True Ending; đủ 2 Sợi dây là điều kiện mở khóa C.",
+    "False Ending và True Ending mở khóa toàn bộ item cho chế độ tự do. "
+    "Story Mode hoàn toàn tách biệt với Save/Continue, PvP và đấu với AI.",
 )
 
 SUMMARY_LINES = (
-    "3 stages: Normal Enemy -> Boss -> Final Boss. Win to unlock the next stage "
-    "and save progress.",
-    "Normal rule: a Line of 5 deals base DMG + Combo and erases that line; "
-    "HP 0 loses.",
-    "Each side has 3 item slots and may use 1 item per turn. Press Guide for "
-    "full instructions.",
+    "Câu chuyện 12 trận: tutorial Khoa, các trận thường/boss, Đặng Kiệt và "
+    "Trung (2 phase). Thắng để đi tiếp; tiến độ tự lưu.",
+    "Lựa chọn ẩn điểm Sợi dây / Gắn kết. Đủ 2 Sợi dây mở lựa chọn C ở câu hỏi "
+    "cuối và True Ending; có nhiều Gắn kết để xem Cảnh Gắn kết.",
+    "Luật/items như trận thường: Hàng 5 = DMG + Combo, 3 ô item mỗi bên, mỗi "
+    "lượt 1 item. Bấm Hướng dẫn để xem chi tiết.",
 )
 
 
@@ -36,7 +43,7 @@ class GuidePanel(pygame.sprite.Sprite):
     """Wrapped bullet list drawn on a dark panel; usable inline or in a Dialog."""
 
     def __init__(self, lines=None, width=None, font_size=None,
-                 title="STORY MODE GUIDE", height=None):
+                 title="HƯỚNG DẪN STORY MODE", height=None):
         super().__init__()
         self.lines = tuple(lines if lines is not None else GUIDE_LINES)
         self.title = title

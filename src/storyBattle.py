@@ -4,7 +4,7 @@ import random
 import settings
 from board import Board
 from gameRule import NormalRule
-from items import ITEMS_BY_KEY, roll_starting_items
+from items import HEAL_ITEMS, ITEMS_BY_KEY, roll_starting_items
 
 STATUS_PLAYING = "playing"
 STATUS_PLAYER_WINS = "player_wins"
@@ -22,10 +22,12 @@ class StoryBattle:
         self.board = board
         self.stage = stage
         self.rng = rng if rng is not None else random.Random()
-        player_hp = settings.STORY_PLAYER_HP if player_hp is None else player_hp
-        player_damage = (
-            settings.STORY_PLAYER_DAMAGE if player_damage is None else player_damage
-        )
+        if player_hp is None:
+            player_hp = int(stage.get("player_hp", settings.STORY_PLAYER_HP))
+        if player_damage is None:
+            player_damage = int(
+                stage.get("player_damage", settings.STORY_PLAYER_DAMAGE)
+            )
         self.max_hp = {
             self.PLAYER: player_hp,
             self.ENEMY: int(stage["hp"]) * int(stage.get("bars", 1)),
@@ -39,8 +41,8 @@ class StoryBattle:
         }
         self.combo = {self.PLAYER: 0, self.ENEMY: 0}
         self.items = {
-            self.PLAYER: roll_starting_items(self.rng, story=True),
-            self.ENEMY: roll_starting_items(self.rng, story=True),
+            self.PLAYER: self._starting_items("player_items"),
+            self.ENEMY: self._starting_items("enemy_items"),
         }
         self.current_player = self.PLAYER
         self.status = STATUS_PLAYING
@@ -55,8 +57,29 @@ class StoryBattle:
         self.item_block_owner = None
         self.item_block_until = 0
         self.log = []
+        self.events = []
+        self.revived = False
+        self.cheat_torn = False
+        self.mu_hit_player = False
+        self._cycle_index = {self.PLAYER: 0, self.ENEMY: 0}
+        self._low_emitted = set()
+        self._board_full_emitted = False
         self._configure_board()
         self._begin_turn()
+
+    # -- events ----------------------------------------------------------
+    def _emit(self, event):
+        self.events.append(event)
+
+    def drain_events(self):
+        events = self.events
+        self.events = []
+        return events
+
+    def _starting_items(self, key):
+        if key in self.stage:
+            return [item for item in self.stage[key]][: settings.STORY_ITEM_SLOTS]
+        return roll_starting_items(self.rng, story=True)
 
     # -- setup / helpers ------------------------------------------------
     def _configure_board(self):
@@ -126,6 +149,7 @@ class StoryBattle:
                 self.dark_lock[player] = False
                 self.combo[player] = 0
                 self._log(f"{self._name(player)} is Dark locked - turn skipped.")
+                self._emit({"type": "dark_skip", "player": player})
                 self._finish_turn(player, reset_combo=False, consume_move_lock=False)
                 continue
             if self._board_full():
@@ -133,6 +157,7 @@ class StoryBattle:
                     settings.STORY_PENALTY_MULTIPLIER
                     * self.base_damage[self.other(player)]
                 )
+                self._emit({"type": "cant_move", "player": player})
                 self._log(
                     f"{self._name(player)} cannot move: takes {penalty} damage, "
                     "board reset."
@@ -144,7 +169,39 @@ class StoryBattle:
                     return
                 self.board.reset()
                 self._sync_board()
+            self._grant_turn_item(player)
+            if player == self.ENEMY and self.stage.get("auto_enemy_item"):
+                self._auto_enemy_item()
             return
+
+    def _grant_turn_item(self, player):
+        side = "player" if player == self.PLAYER else "enemy"
+        cycle = self.stage.get(f"{side}_item_cycle")
+        if not cycle:
+            return
+        slots = self.items[player]
+        if all(key is not None for key in slots):
+            return
+        key = cycle[self._cycle_index[player] % len(cycle)]
+        self._cycle_index[player] += 1
+        slots[slots.index(None)] = key
+        kind = "heal" if key in HEAL_ITEMS else "attack"
+        self._log(f"{self._name(player)} received {ITEMS_BY_KEY[key].name}.")
+        self._emit({
+            "type": "item_granted",
+            "player": player,
+            "key": key,
+            "kind": kind,
+        })
+
+    def _auto_enemy_item(self):
+        if self.items_blocked() or self.item_uses > 0:
+            return
+        slots = self.items[self.ENEMY]
+        for slot in range(len(slots)):
+            if self.can_use_item(self.ENEMY, slot):
+                self.use_item(self.ENEMY, slot)
+                return
 
     def _finish_turn(self, player, reset_combo=True, consume_move_lock=True):
         if reset_combo and not self.scored_this_turn:
@@ -185,6 +242,8 @@ class StoryBattle:
         self._sync_board()
         if not self.board.place(row, col):
             return False
+        self._emit({"type": "move", "by": player})
+        combo_was = self.combo[player]
         line = list(self.board.last_line)
         if line:
             dmg = self.base_damage[player] + self.combo[player]
@@ -195,22 +254,49 @@ class StoryBattle:
                 f"{self._name(player)} made a Line of 5: {dmg} damage "
                 f"(DMG {self.base_damage[player]} + Combo {combo_before})."
             )
+            self._emit({
+                "type": "line",
+                "by": player,
+                "dmg": dmg,
+                "combo": combo_before,
+                "combo_after": self.combo[player],
+            })
             self._apply_damage(self.other(player), dmg, source=player, kind="line")
             self.board.clear_stones(line)
         if self.is_over:
             self.board._redraw()
             return True
         self._finish_turn(player)
+        if not line and combo_was > 0:
+            self._emit({"type": "combo_reset", "by": player})
+        self._check_board_almost_full()
         self._begin_turn()
         return True
+
+    def _check_board_almost_full(self):
+        if self._board_full_emitted:
+            return
+        total = self.board.rows * self.board.cols
+        occupied = sum(
+            1
+            for row in self.board.grid
+            for cell in row
+            if cell != Board.EMPTY
+        )
+        if occupied / max(1, total) >= settings.STORY_BOARD_FULL_RATIO:
+            self._board_full_emitted = True
+            self._emit({"type": "board_almost_full"})
 
     def end_turn(self):
         """End a turn whose move is locked (the opponent may still use items)."""
         if self.is_over or not self.move_locked(self.current_player):
             return False
         player = self.current_player
+        combo_was = self.combo[player]
         self._log(f"{self._name(player)} ended the move-locked turn.")
         self._finish_turn(player)
+        if combo_was > 0:
+            self._emit({"type": "combo_reset", "by": player})
         self._begin_turn()
         return True
 
@@ -222,6 +308,9 @@ class StoryBattle:
         self.item_uses += 1
         item = ITEMS_BY_KEY[key]
         self._log(f"{self._name(player)} used {item.name}.")
+        self._emit({"type": "item_used", "by": player, "key": key})
+        if self.move_lock.get(player):
+            self._emit({"type": "item_while_locked", "by": player, "key": key})
         self._apply_item(player, key)
         self._sync_board()
         return True
@@ -242,6 +331,7 @@ class StoryBattle:
                 self._log(
                     f"{self._name(target)}'s Shield blocked {amount} damage."
                 )
+                self._emit({"type": "shield_blocked", "target": target})
                 return 0
         if kind != "unblockable" and self.holy_until[target] is not None:
             before = amount
@@ -255,31 +345,77 @@ class StoryBattle:
                 )
         if amount > 0:
             self.hp[target] = max(0, self.hp[target] - amount)
+            if (
+                target == self.PLAYER
+                and self.stage.get("cannot_lose")
+                and self.hp[target] <= 0
+            ):
+                self.hp[target] = 1
             self._log(
                 f"{self._name(target)} took {amount} damage "
                 f"({self.hp[target]}/{self.max_hp[target]} HP)."
             )
+            self._emit({
+                "type": "damage",
+                "target": target,
+                "source": source,
+                "kind": kind,
+                "amount": amount,
+                "hp": self.hp[target],
+                "max_hp": self.max_hp[target],
+            })
+            self._check_low_hp(target)
         self._check_cheat_sheet(target)
         if resolve:
             self._resolve_deaths()
         return amount
 
+    def _check_low_hp(self, player):
+        if player in self._low_emitted or self.hp[player] <= 0:
+            return
+        if self.hp[player] <= self.max_hp[player] * settings.STORY_LOW_HP_RATIO:
+            self._low_emitted.add(player)
+            self._emit({"type": "low_hp", "player": player})
+
     def _check_cheat_sheet(self, target):
         if self.hp[target] > 0 or self.items_blocked():
+            return
+        if self.stage.get("revive_hp"):
             return
         slots = self.items[target]
         if "cheat_sheet" not in slots:
             return
         slots[slots.index("cheat_sheet")] = None
-        self.hp[target] = settings.STORY_CHEAT_SHEET_HP
+        restore = int(
+            self.stage.get("cheat_sheet_hp", settings.STORY_CHEAT_SHEET_HP)
+        )
+        self.hp[target] = restore
         self._log(
             f"{self._name(target)}'s Cheat sheet refused death! "
             f"HP set to {self.hp[target]}."
         )
+        self._emit({"type": "cheat_sheet", "target": target})
+        if target == self.PLAYER and self.stage.get("cheat_sheet_tear"):
+            self.cheat_torn = True
+            self._emit({"type": "cheat_torn"})
 
     def _resolve_deaths(self):
         dead_player = self.hp[self.PLAYER] <= 0
         dead_enemy = self.hp[self.ENEMY] <= 0
+        if dead_enemy and self.stage.get("revive_hp") and not self.revived:
+            self.revived = True
+            self.hp[self.ENEMY] = int(self.stage["revive_hp"])
+            slots = self.items[self.ENEMY]
+            if "cheat_sheet" in slots:
+                slots[slots.index("cheat_sheet")] = None
+            self._log(
+                f"{self._name(self.ENEMY)}'s Cheat sheet glows: "
+                f"HP restored to {self.hp[self.ENEMY]}."
+            )
+            self._emit({"type": "revived", "player": self.ENEMY})
+            dead_enemy = False
+            if not dead_player:
+                return
         if not dead_player and not dead_enemy:
             return
         if dead_player and dead_enemy:
@@ -296,14 +432,19 @@ class StoryBattle:
             self._log("Player defeated - Defeat.")
         self.board.win_cells = []
         self.board._redraw()
+        self._emit({"type": "game_over", "status": self.status})
 
     def _heal(self, player, amount):
         before = self.hp[player]
         self.hp[player] = min(self.max_hp[player], self.hp[player] + int(amount))
+        healed = self.hp[player] - before
         self._log(
-            f"{self._name(player)} healed {self.hp[player] - before} HP "
+            f"{self._name(player)} healed {healed} HP "
             f"({self.hp[player]}/{self.max_hp[player]} HP)."
         )
+        self._emit({"type": "heal", "player": player, "amount": healed})
+        if player == self.PLAYER and self.mu_hit_player:
+            self._emit({"type": "heal_after_mu", "player": player})
 
     # -- items ----------------------------------------------------------
     def _apply_item(self, player, key):
@@ -316,10 +457,19 @@ class StoryBattle:
             self._heal(player, settings.STORY_HEAL_ICE_CREAM)
         elif key == "bad_apple":
             dmg = settings.STORY_BAD_APPLE_DAMAGE
-            if self.rng.random() < settings.STORY_BAD_APPLE_CHANCE:
+            bonus = self.rng.random() < settings.STORY_BAD_APPLE_CHANCE
+            if bonus:
                 dmg += settings.STORY_BAD_APPLE_BONUS
+            self._emit({
+                "type": "bad_apple",
+                "by": player,
+                "target": opponent,
+                "bonus": bonus,
+                "amount": dmg,
+            })
             self._apply_damage(opponent, dmg, source=player, kind="attack")
         elif key == "calculus_test":
+            self._emit({"type": "calculus", "by": player})
             amount = settings.STORY_CALCULUS_DAMAGE
             self._apply_damage(
                 self.PLAYER, amount, source=player, kind="unblockable", resolve=False
@@ -334,6 +484,14 @@ class StoryBattle:
             else:
                 target = opponent
             self._log(f"MU Jersey targets {self._name(target)}.")
+            if target == self.PLAYER:
+                self.mu_hit_player = True
+            self._emit({
+                "type": "mu_jersey",
+                "by": player,
+                "target": target,
+                "self": target == player,
+            })
             kind = "self" if target == player else "attack"
             self._apply_damage(
                 target, settings.STORY_MU_JERSEY_DAMAGE, source=player, kind=kind
@@ -367,6 +525,18 @@ class StoryBattle:
             self.dark_lock[opponent] = True
             self._log(f"{self._name(opponent)}'s next turn is Dark locked.")
         elif key == "chocolate_bar":
+            player_had = (
+                self.shield[self.PLAYER]
+                or self.holy_until[self.PLAYER] is not None
+                or self.move_lock[self.PLAYER]
+                or self.dark_lock[self.PLAYER]
+            )
+            enemy_had = (
+                self.shield[self.ENEMY]
+                or self.holy_until[self.ENEMY] is not None
+                or self.move_lock[self.ENEMY]
+                or self.dark_lock[self.ENEMY]
+            )
             self.shield = {self.PLAYER: False, self.ENEMY: False}
             self.shield_until = {self.PLAYER: 0, self.ENEMY: 0}
             self.holy_until = {self.PLAYER: None, self.ENEMY: None}
@@ -378,6 +548,12 @@ class StoryBattle:
                 "Chocolate bar cleared all active item effects and blocked "
                 f"items until the end of {self._name(player)}'s next turn."
             )
+            self._emit({
+                "type": "effects_cleared",
+                "by": player,
+                "player_had": player_had,
+                "enemy_had": enemy_had,
+            })
 
     # -- UI helpers -----------------------------------------------------
     def active_effects(self, player):

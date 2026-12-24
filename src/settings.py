@@ -137,33 +137,120 @@ ACTION_FONT_SIZE = 18
 ACTION_RENAME_COLOR = NEON_CYAN
 ACTION_DELETE_COLOR = NEON_MAGENTA
 
-# Story Mode (spec: game_mechanics_items_specification)
-STORY_STAGES = (
-    {
-        "key": "normal_enemy",
-        "name": "Normal Enemy",
-        "hp": 100,
-        "bars": 1,
-        "damage": 7,
+# Story Mode campaign battles (spec: kich_ban_storymode_day_du.docx)
+STORY_BATTLES = {
+    "tutorial_khoa": {
+        "name": "Khoa",
+        "hp": 50,
+        "damage": 5,
         "accent": NEON_CYAN,
+        "player_hp": 80,
+        "player_damage": 15,
+        "cannot_lose": True,
+        "player_items": ("cookie", "apple", "ice_cream"),
+        "enemy_items": ("apple", "cookie", "apple"),
     },
-    {
-        "key": "boss",
-        "name": "Boss",
-        "hp": 200,
-        "bars": 1,
-        "damage": 15,
+    "tra_sua": {
+        "name": "Tín đồ Trà sữa",
+        "hp": 55,
+        "damage": 5,
         "accent": NEON_AMBER,
+        "enemy_items": ("cookie", "apple", "lock"),
     },
-    {
-        "key": "final_boss",
-        "name": "Final Boss",
+    "cu_dem": {
+        "name": "Cú đêm KTX",
+        "hp": 65,
+        "damage": 6,
+        "accent": NEON_VIOLET,
+        "enemy_items": ("ice_cream", "holy_water", "calculator"),
+    },
+    "huy": {
+        "name": 'Huy "Quỷ Đỏ"',
+        "hp": 115,
+        "damage": 10,
+        "accent": NEON_MAGENTA,
+        "enemy_items": ("mu_jersey", "cookie", "shield"),
+    },
+    "giu_cho": {
+        "name": "Người giữ chỗ",
+        "hp": 70,
+        "damage": 6,
+        "accent": NEON_CYAN,
+        "enemy_items": ("cookie", "lock", "holy_water"),
+    },
+    "deadline": {
+        "name": "Thợ cày deadline",
+        "hp": 80,
+        "damage": 7,
+        "accent": NEON_AMBER,
+        "enemy_items": ("apple", "calculator", "shield"),
+    },
+    "quang": {
+        "name": "Quang",
+        "hp": 140,
+        "damage": 11,
+        "accent": NEON_VIOLET,
+        "enemy_items": ("shield", "holy_water", "lock"),
+    },
+    "duc": {
+        "name": "Đức",
+        "hp": 160,
+        "damage": 13,
+        "accent": NEON_CYAN,
+        "enemy_items": ("bad_apple", "calculator", "calculus_test"),
+    },
+    "thu_thu": {
+        "name": "Thủ thư",
+        "hp": 85,
+        "damage": 6,
+        "accent": NEON_CYAN,
+        "enemy_items": ("holy_water", "cookie", "lock"),
+    },
+    "hoc_bong": {
+        "name": "Kẻ săn học bổng",
+        "hp": 95,
+        "damage": 7,
+        "accent": NEON_AMBER,
+        "enemy_items": ("ice_cream", "calculator", "shield"),
+    },
+    "kiet": {
+        "name": "Đặng Kiệt",
+        "hp": 190,
+        "damage": 15,
+        "accent": NEON_MAGENTA,
+        "enemy_items": ("chocolate_bar", "cheat_sheet", "ice_cream"),
+        "revive_hp": 30,
+    },
+    "trung_phase1": {
+        "name": "Trung - Phase 1",
         "hp": 250,
-        "bars": 2,
         "damage": 25,
         "accent": NEON_MAGENTA,
+        "player_hp": 100,
+        "player_damage": 30,
+        "enemy_items": ("calculator", "shield", "bad_apple"),
+        "player_items": ("cheat_sheet", "ice_cream", "apple"),
+        "cheat_sheet_hp": 30,
+        "cheat_sheet_tear": True,
+        "auto_enemy_item": True,
+        "enemy_item_cycle": (
+            "calculator", "shield", "bad_apple", "holy_water",
+            "calculus_test", "mu_jersey", "dark_lock",
+        ),
+        "player_item_cycle": (
+            "bad_apple", "ice_cream", "calculus_test", "apple",
+            "cookie", "mu_jersey", "shield", "holy_water",
+        ),
+        "interludes": (
+            {"hp_lte": 200},
+            {"hp_lte": 125},
+            {"hp_lte": 60},
+        ),
     },
-)
+}
+STORY_BATTLE_ORDER = tuple(STORY_BATTLES.keys())
+STORY_LOW_HP_RATIO = 0.3
+STORY_BOARD_FULL_RATIO = 0.8
 STORY_PLAYER_HP = 100
 STORY_PLAYER_DAMAGE = 10
 STORY_ITEM_SLOTS = 3
@@ -193,6 +280,7 @@ STORY_GUIDE_PADDING = 18
 STORY_GUIDE_BULLET_GAP = 8
 STORY_GUIDE_PANEL_WIDTH = 800
 STORY_GUIDE_DIALOG_HEIGHT = 560
+STORY_GUIDE_DIALOG_WIDTH = 1040
 STORY_STAGE_BUTTON_WIDTH = 680
 STORY_STAGE_BUTTON_HEIGHT = 64
 STORY_STAGE_GAP = 14
@@ -229,3 +317,53 @@ STORY_LOG_LIMIT = 80
 STORY_LOG_VISIBLE = 2
 STORY_RESULT_FONT_SIZE = 44
 STORY_RESULT_SUB_FONT_SIZE = 18
+
+# Story Mode scripted campaign (kich_ban_storymode_day_du.docx)
+STORY_TITLE = "VÁN CỜ KHÔNG CHỊU TÀN"
+STORY_TRUE_ENDING_THREADS = 2
+STORY_FINALE_ENEMY_MAX = 250
+STORY_FINALE_PLAYER_MAX = 100
+STORY_FINALE_BRANCH_PLAYER_HP = 30
+STORY_FINALE_PHASE2_DAMAGE = (25, 26, 27, 28)
+STORY_FINALE_BUFF_CALCULUS = 10
+STORY_FINALE_BUFF_MU_JERSEY = 20
+STORY_FINALE_BUFF_BAD_APPLE = 10
+STORY_FINALE_BAD_APPLE_HEAL = 1
+STORY_FINALE_FINISHER_HP = 50
+STORY_QUIP_MS = 5200
+STORY_BOND_NAMES = {
+    "khoa": "Khoa",
+    "huy": "Huy",
+    "duc": "Đức",
+    "quang": "Quang",
+    "kiet": "Kiệt",
+}
+STORY_BOND_ORDER = ("khoa", "huy", "duc", "quang", "kiet")
+STORY_UNLOCKABLE_ITEMS = (
+    "mu_jersey", "shield", "calculator", "calculus_test", "lock", "chocolate_bar",
+)
+STORY_INTERLUDE_LINES = 4
+
+# Story Mode visual-novel scene screen
+STORY_SCENE_TITLE_FONT_SIZE = 38
+STORY_SCENE_CHAPTER_FONT_SIZE = 22
+STORY_SCENE_LOCATION_FONT_SIZE = 18
+STORY_SCENE_TEXT_FONT_SIZE = 24
+STORY_SCENE_SPEAKER_FONT_SIZE = 22
+STORY_SCENE_BOX_HEIGHT = 220
+STORY_SCENE_BOX_MARGIN = 36
+STORY_SCENE_PADDING = 24
+STORY_SCENE_CHOICE_WIDTH = 1160
+STORY_SCENE_CHOICE_HEIGHT = 62
+STORY_SCENE_CHOICE_GAP = 12
+STORY_SCENE_CHOICE_FONT_SIZE = 18
+STORY_SCENE_HUD_FONT_SIZE = 20
+STORY_SCENE_HUD_HEIGHT = 64
+STORY_SCENE_ENDING_FONT_SIZE = 32
+STORY_SCENE_CREDITS_LINE_HEIGHT = 34
+STORY_SCENE_FINAL_CELL = 74
+STORY_SCENE_QUIP_WIDTH = 880
+STORY_SCENE_QUIP_HEIGHT = 76
+STORY_SCENE_QUIP_FONT_SIZE = 17
+STORY_SCENE_INTERLUDE_WIDTH = 900
+STORY_SCENE_INTERLUDE_FONT_SIZE = 21
