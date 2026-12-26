@@ -60,6 +60,7 @@ class StoryBattle:
         self.events = []
         self.revived = False
         self.cheat_torn = False
+        self.cheat_sheet_used = {self.PLAYER: False, self.ENEMY: False}
         self.mu_hit_player = False
         self._cycle_index = {self.PLAYER: 0, self.ENEMY: 0}
         self._low_emitted = set()
@@ -386,6 +387,7 @@ class StoryBattle:
         if "cheat_sheet" not in slots:
             return
         slots[slots.index("cheat_sheet")] = None
+        self.cheat_sheet_used[target] = True
         restore = int(
             self.stage.get("cheat_sheet_hp", settings.STORY_CHEAT_SHEET_HP)
         )
@@ -404,6 +406,7 @@ class StoryBattle:
         dead_enemy = self.hp[self.ENEMY] <= 0
         if dead_enemy and self.stage.get("revive_hp") and not self.revived:
             self.revived = True
+            self.cheat_sheet_used[self.ENEMY] = True
             self.hp[self.ENEMY] = int(self.stage["revive_hp"])
             slots = self.items[self.ENEMY]
             if "cheat_sheet" in slots:

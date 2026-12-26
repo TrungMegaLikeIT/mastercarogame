@@ -1,4 +1,6 @@
-"""Story Mode battle screen: scripted battles, quips, interludes and results."""
+"""Story Mode battle screen: scripted battles, AI opponent and results."""
+import logging
+
 import pygame
 
 import assets
@@ -19,6 +21,8 @@ from storyBattle import (
 )
 from storyScript import format_line, op_to_string
 
+logger = logging.getLogger(__name__)
+
 
 def _wrap(font, text, max_width):
     lines = []
@@ -36,12 +40,15 @@ def _wrap(font, text, max_width):
 
 
 class StoryGameScreen(Screen):
-    """Local two-sided Story Mode battle with scripted quips and interludes."""
+    """Story Mode battle with scripted quips, interludes and an AI opponent."""
 
-    def __init__(self, flow, rng=None):
+    def __init__(self, flow, rng=None, opponent=None):
         super().__init__()
         self.flow = flow
         self._rng = rng
+        self.opponent = opponent
+        self._model_opponent = None
+        self._fallback_opponent = None
         self.stage_key = "tutorial_khoa"
         self.stage = settings.STORY_BATTLES[self.stage_key]
         self.board = Board()
@@ -398,14 +405,121 @@ class StoryGameScreen(Screen):
             if player == StoryBattle.PLAYER:
                 self._player_moves += 1
             self._after_action()
+            return True
+        return False
 
     def _use_item(self, player, slot):
         if self.battle.use_item(player, slot):
             self._after_action()
+            return True
+        return False
 
     def end_turn(self):
         if self.battle.end_turn():
             self._after_action()
+            return True
+        return False
+
+    # -- AI opponent ----------------------------------------------------
+    def _ai_controls(self, player):
+        return settings.STORY_AI_ENABLED and player == StoryBattle.ENEMY
+
+    def _get_fallback(self):
+        if self._fallback_opponent is None:
+            from storyModelPlayer import StoryFallbackOpponent
+
+            self._fallback_opponent = StoryFallbackOpponent()
+        return self._fallback_opponent
+
+    def _opponent_controller(self):
+        if self.opponent is not None:
+            return self.opponent
+        if self._model_opponent is None:
+            try:
+                from storyModelPlayer import StoryModelPlayer
+
+                self._model_opponent = StoryModelPlayer(
+                    settings.STORY_AI_CHECKPOINT
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Story AI model unavailable (%s); using fallback.", exc
+                )
+                self._model_opponent = self._get_fallback()
+        return self._model_opponent
+
+    def _request_ai_action(self):
+        try:
+            action = self._opponent_controller().choose_turn_action(
+                self.battle
+            )
+        except Exception as exc:
+            logger.warning(
+                "Story AI action failed (%s); using fallback.", exc
+            )
+            action = self._get_fallback().choose_turn_action(self.battle)
+        if not isinstance(action, dict):
+            action = self._get_fallback().choose_turn_action(self.battle)
+        return action
+
+    def _ai_blocked(self):
+        return (
+            self.battle.is_over
+            or self._interlude is not None
+            or getattr(self.flow, "dialog_active", False)
+            or self.battle.current_player != StoryBattle.ENEMY
+        )
+
+    @staticmethod
+    def _is_index(value):
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    def _valid_cell(self, move):
+        if not isinstance(move, (tuple, list)) or len(move) != 2:
+            return False
+        row, col = move
+        if not self._is_index(row) or not self._is_index(col):
+            return False
+        grid = self.battle.board.grid
+        return (
+            0 <= row < len(grid)
+            and 0 <= col < len(grid[row])
+            and grid[row][col] == Board.EMPTY
+        )
+
+    def _run_ai_turn(self):
+        battle = self.battle
+        if not self._ai_controls(battle.current_player) or self._ai_blocked():
+            return False
+
+        action = self._request_ai_action()
+        acted = False
+        slot = action.get("item_slot")
+        if self._is_index(slot) and battle.can_use_item(
+            StoryBattle.ENEMY, slot
+        ):
+            acted = (
+                self._use_item(StoryBattle.ENEMY, slot) or acted
+            )
+            if self._ai_blocked():
+                return acted
+
+        if battle.move_locked(StoryBattle.ENEMY):
+            if battle.can_end_turn():
+                return self.end_turn() or acted
+            return acted
+
+        move = action.get("move")
+        if self._valid_cell(move) and self._place(*move):
+            return True
+
+        fallback = self._get_fallback().choose_turn_action(battle)
+        fallback_move = fallback.get("move")
+        if self._valid_cell(fallback_move) and self._place(*fallback_move):
+            return True
+        if battle.can_end_turn():
+            return self.end_turn() or acted
+        return acted
 
     def retry(self):
         self.start_battle(self.stage_key)
@@ -428,6 +542,7 @@ class StoryGameScreen(Screen):
 
     def _refresh_ui(self):
         battle = self.battle
+        ai_controls_enemy = settings.STORY_AI_ENABLED
         for player, buttons in (
             (StoryBattle.PLAYER, self.player_item_buttons),
             (StoryBattle.ENEMY, self.enemy_item_buttons),
@@ -440,8 +555,17 @@ class StoryGameScreen(Screen):
                 else:
                     item = ITEMS_BY_KEY[key]
                     button.set_text(f"{item.name}: {item.short}")
-                button.set_enabled(battle.can_use_item(player, slot))
-        self.end_turn_button.set_enabled(battle.can_end_turn())
+                enabled = battle.can_use_item(player, slot)
+                if ai_controls_enemy and player == StoryBattle.ENEMY:
+                    enabled = False
+                button.set_enabled(enabled)
+        can_end = battle.can_end_turn()
+        if (
+            ai_controls_enemy
+            and battle.current_player == StoryBattle.ENEMY
+        ):
+            can_end = False
+        self.end_turn_button.set_enabled(can_end)
         can_continue = battle.status == STATUS_PLAYER_WINS
         self.next_button.set_text(
             "Tiếp tục" if can_continue else "Chưa thắng"
@@ -466,6 +590,7 @@ class StoryGameScreen(Screen):
             and event.button == 1
             and not self.battle.is_over
             and not self.battle.move_locked(self.battle.current_player)
+            and not self._ai_controls(self.battle.current_player)
         ):
             cell = self.board.cell_at(event.pos)
             if cell is not None:
@@ -474,6 +599,7 @@ class StoryGameScreen(Screen):
     def update(self):
         super().update()
         self._update_quip()
+        self._run_ai_turn()
 
     # -- layout ---------------------------------------------------------
     def _layout_item_buttons(self, panel, buttons):
@@ -739,8 +865,11 @@ class StoryGameScreen(Screen):
             self.stage["name"], True, accent
         )
         surface.blit(title, title.get_rect(midtop=(width // 2, 16)))
+        opponent_text = (
+            "AI opponent" if settings.STORY_AI_ENABLED else "local 2 players"
+        )
         subtitle = self._small_font.render(
-            "Normal rule  |  local 2 players  |  items enabled",
+            f"Normal rule  |  {opponent_text}  |  items enabled",
             True,
             settings.CAPTION_COLOR,
         )

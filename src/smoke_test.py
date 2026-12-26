@@ -1775,6 +1775,363 @@ def main():
     assert roll_starting_items(dup, story=True) == [
         "cheat_sheet", "cheat_sheet", "cheat_sheet"
     ]
+
+    # --- Story Mode AI: checkpoint, encoder, masks and turn actions ------
+    import numpy as np
+    import torch
+    from storyModelPlayer import (
+        BOARD_ACTIONS,
+        BOARD_SIZE,
+        CHECKPOINT_METADATA,
+        MODEL_ITEM_INDEX,
+        MODEL_ITEM_KEYS,
+        NUM_ITEM_ACTIONS,
+        StoryFallbackOpponent,
+        StoryItemNet,
+        StoryModelPlayer,
+        board_action_mask,
+        encode_state,
+        item_action_mask,
+    )
+
+    torch.set_num_threads(1)
+    assert CHECKPOINT_METADATA == {"size": 15, "win_len": 5, "base_dmg": 10}
+    assert BOARD_SIZE == 15 and BOARD_ACTIONS == 225
+    assert NUM_ITEM_ACTIONS == 13 and MODEL_ITEM_KEYS[0] is None
+    assert list(MODEL_ITEM_KEYS[1:]) == [
+        "cookie", "apple", "ice_cream", "bad_apple", "calculus_test",
+        "cheat_sheet", "mu_jersey", "shield", "holy_water", "calculator",
+        "lock", "chocolate_bar",
+    ]
+    assert MODEL_ITEM_INDEX["lock"] == 11
+    assert "dark_lock" not in MODEL_ITEM_INDEX
+
+    net = StoryItemNet()
+    assert len(net.state_dict()) == 101
+    net.eval()
+    with torch.inference_mode():
+        board_logits, item_logits, value = net(torch.zeros(2, 19, 15, 15))
+    assert tuple(board_logits.shape) == (2, 225)
+    assert tuple(item_logits.shape) == (2, 13)
+    assert tuple(value.shape) == (2,)
+
+    ckpt_path = os.path.join(directory, "story_ai_test.pt")
+    torch.save(
+        {
+            "size": 15,
+            "win_len": 5,
+            "base_dmg": 10,
+            "model_state_dict": net.state_dict(),
+        },
+        ckpt_path,
+    )
+    model = StoryModelPlayer(ckpt_path)
+    assert (model.size, model.win_len, model.base_dmg) == (15, 5, 10)
+    assert model.model.training is False
+
+    bad_meta = os.path.join(directory, "story_ai_bad_meta.pt")
+    torch.save(
+        {
+            "size": 15,
+            "win_len": 5,
+            "base_dmg": 9,
+            "model_state_dict": net.state_dict(),
+        },
+        bad_meta,
+    )
+    try:
+        StoryModelPlayer(bad_meta)
+        raise AssertionError("bad Story AI metadata was accepted")
+    except ValueError:
+        pass
+    bad_state = os.path.join(directory, "story_ai_bad_state.pt")
+    state = net.state_dict()
+    state.pop("policy_conv2.bias")
+    torch.save(
+        {
+            "size": 15,
+            "win_len": 5,
+            "base_dmg": 10,
+            "model_state_dict": state,
+        },
+        bad_state,
+    )
+    try:
+        StoryModelPlayer(bad_state)
+        raise AssertionError("bad Story AI state dict was accepted")
+    except ValueError:
+        pass
+    try:
+        StoryModelPlayer(os.path.join(directory, "missing_story_ai.pt"))
+        raise AssertionError("missing Story AI checkpoint was accepted")
+    except FileNotFoundError:
+        pass
+
+    # Encoder: own/enemy/empty planes plus the exact 16 scalar features.
+    eb = make_story_battle("tutorial_khoa")
+    eb.board.grid[2][3] = O
+    eb.board.grid[4][5] = X
+    eb.current_player = O
+    eb.board.current_player = O
+    eb.hp[X] = 40  # 40 / 80 = 0.5
+    eb.hp[O] = 10  # 10 / 50 = 0.2
+    eb.combo[O] = 5
+    eb.combo[X] = 20
+    eb.shield[O] = True
+    eb.shield[X] = False
+    eb.turn_counts[O] = 4
+    eb.turn_counts[X] = 2
+    eb.holy_until[O] = 6  # 2 turns left -> 1.0
+    eb.holy_until[X] = 4  # current is O: 4-2-1 = 1 -> 0.5
+    eb.move_lock[O] = True
+    eb.move_lock[X] = False
+    eb.item_block_owner = O
+    eb.item_block_until = 6  # O has 2 turns left -> 1.0
+    eb.cheat_sheet_used[X] = True
+    eb.cheat_sheet_used[O] = False
+    obs = encode_state(eb, O)
+    assert obs.shape == (19, 15, 15) and obs.dtype == np.float32
+    assert obs[0, 2, 3] == 1 and obs[1, 4, 5] == 1 and obs[2, 0, 0] == 1
+    assert obs[0, 4, 5] == 0 and obs[1, 2, 3] == 0
+    assert int(obs[0].sum()) == 1 and int(obs[1].sum()) == 1
+    assert int(obs[2].sum()) == 223
+
+    def assert_scalar(index, expected):
+        assert np.allclose(obs[index], expected, atol=1e-6), (
+            index,
+            float(obs[index][0, 0]),
+            expected,
+        )
+
+    assert_scalar(3, 10 / 50)
+    assert_scalar(4, 40 / 80)
+    assert_scalar(5, 0.5)
+    assert_scalar(6, 1.0)
+    assert_scalar(7, 1.0)
+    assert_scalar(8, 0.0)
+    assert_scalar(9, 1.0)
+    assert_scalar(10, 0.5)
+    assert_scalar(11, 1.0)
+    assert_scalar(12, 0.0)
+    assert_scalar(13, 1.0)
+    assert_scalar(14, 0.0)
+    assert_scalar(15, 1.0)
+    assert_scalar(16, 0.0)
+    assert_scalar(17, 5 / 30)
+    assert_scalar(18, 15 / 30)
+    obs_x = encode_state(eb, X)
+    assert obs_x[0, 4, 5] == 1 and obs_x[1, 2, 3] == 1
+    assert abs(obs_x[3, 0, 0] - 0.5) < 1e-6
+    assert abs(obs_x[4, 0, 0] - 0.2) < 1e-6
+
+    # Cheat sheet availability state feeds the encoder (used -> 0.0).
+    csu = make_story_battle("trung_phase1")
+    give_items(csu, X, ["cheat_sheet"])
+    csu.hp[X] = 5
+    csu._apply_damage(X, 999, source=O, kind="line")
+    assert csu.cheat_sheet_used[X] is True
+    assert csu.cheat_sheet_used[O] is False
+    kr = make_story_battle("kiet")
+    kr.hp[O] = 5
+    kr._apply_damage(O, 10, source=X, kind="attack")
+    assert kr.revived is True and kr.cheat_sheet_used[O] is True
+
+    # Legal action masks: empty cells, usable items, passive/dark lock
+    # exclusions, Chocolate bar blocking and move-lock handling.
+    mb = make_story_battle("tra_sua")
+    assert mb.place(0, 0) is True
+    assert mb.current_player == O
+    give_items(mb, O, ["apple", "cheat_sheet", "dark_lock"])
+    bmask = board_action_mask(mb, O)
+    assert bmask.shape == (225,) and bmask.dtype == bool
+    assert not bmask[0] and bmask[1 * BOARD_SIZE + 4]
+    imask = item_action_mask(mb, O)
+    assert imask.shape == (13,) and imask.dtype == bool
+    assert imask[0] and imask[MODEL_ITEM_INDEX["apple"]]
+    assert not imask[MODEL_ITEM_INDEX["cheat_sheet"]]
+    assert not imask[MODEL_ITEM_INDEX["cookie"]]
+    assert int(imask.sum()) == 2
+    mb.item_block_owner = O
+    mb.item_block_until = mb.turn_counts[O] + 2
+    blocked_mask = item_action_mask(mb, O)
+    assert blocked_mask[0] and int(blocked_mask.sum()) == 1
+    mb.item_block_owner = None
+    mb.item_block_until = 0
+    mb.move_lock[O] = True
+    assert not board_action_mask(mb, O).any()
+    assert item_action_mask(mb, O)[MODEL_ITEM_INDEX["apple"]]
+    assert mb.can_end_turn() is True
+
+    # Controlled logits: occupied cell and illegal item actions are masked.
+    class FixedStoryModel:
+        def __init__(self, board_values, item_values):
+            self.board_logits = torch.tensor(
+                board_values, dtype=torch.float32
+            ).reshape(1, -1)
+            self.item_logits = torch.tensor(
+                item_values, dtype=torch.float32
+            ).reshape(1, -1)
+
+        def __call__(self, x):
+            return self.board_logits, self.item_logits, torch.zeros(1)
+
+    board_values = [0.0] * BOARD_ACTIONS
+    board_values[0] = 100.0  # occupied
+    board_values[3 * BOARD_SIZE + 4] = 50.0
+    item_values = [10.0] * NUM_ITEM_ACTIONS
+    item_values[MODEL_ITEM_INDEX["cheat_sheet"]] = 100.0  # passive
+    item_values[MODEL_ITEM_INDEX["cookie"]] = 80.0  # unavailable
+    item_values[MODEL_ITEM_INDEX["apple"]] = 40.0
+    model.model = FixedStoryModel(board_values, item_values)
+    mb.move_lock[O] = False
+    action = model.choose_turn_action(mb)
+    assert action == {"item_slot": 0, "move": (3, 4), "end_turn": False}
+    mb.move_lock[O] = True
+    locked_action = model.choose_turn_action(mb)
+    assert locked_action == {
+        "item_slot": 0,
+        "move": None,
+        "end_turn": True,
+    }
+    over_b = make_story_battle("tra_sua")
+    over_b.status = STATUS_PLAYER_WINS
+    assert not board_action_mask(over_b, O).any()
+    assert not item_action_mask(over_b, O).any()
+    assert model.choose_turn_action(over_b) == {
+        "item_slot": None,
+        "move": None,
+        "end_turn": False,
+    }
+
+    # Fallback opponent always returns a legal action.
+    fallback = StoryFallbackOpponent()
+    fbb = make_story_battle("tra_sua")
+    assert fbb.place(0, 0) is True
+    give_items(fbb, O, ["cookie"])
+    fbb.hp[O] = 10
+    fa = fallback.choose_turn_action(fbb)
+    assert fa == {"item_slot": 0, "move": (7, 7), "end_turn": False}
+    fbb.move_lock[O] = True
+    fl = fallback.choose_turn_action(fbb)
+    assert fl["move"] is None and fl["end_turn"] is True
+    fbb.move_lock[O] = False
+
+    # Supplied checkpoint, when present, produces legal actions and values.
+    real_checkpoint = Path(__file__).parent.parent / settings.STORY_AI_CHECKPOINT
+    if real_checkpoint.is_file():
+        real = StoryModelPlayer()
+        rb = make_story_battle("tra_sua")
+        assert rb.place(0, 0) is True
+        bl, il, val = real.predict(rb)
+        assert bl.shape == (225,) and il.shape == (13,)
+        assert -1.0 <= val <= 1.0
+        ra = real.choose_turn_action(rb)
+        assert set(ra) == {"item_slot", "move", "end_turn"}
+        if ra["item_slot"] is not None:
+            assert rb.can_use_item(O, ra["item_slot"])
+        assert ra["move"] is not None
+        assert rb.board.grid[ra["move"][0]][ra["move"][1]] == Board.EMPTY
+
+    # Screen integration: AI item + move runs after X's move, respects
+    # interludes/dialogs, and handles locked turns with End Turn.
+    class FakeStoryOpponent:
+        def __init__(self, action):
+            self.action = action
+            self.calls = 0
+
+        def choose_turn_action(self, battle):
+            self.calls += 1
+            return dict(self.action)
+
+    old_ai_enabled = settings.STORY_AI_ENABLED
+    assert old_ai_enabled is True
+    app.flow.enter_story_battle("tra_sua")
+    assert app.state == ScreenState.STORY_GAME
+    sg = app.screens[ScreenState.STORY_GAME]
+    fake_story = FakeStoryOpponent(
+        {"item_slot": 0, "move": (0, 0), "end_turn": False}
+    )
+    sg.opponent = fake_story
+    app.step()
+    assert sg.battle.current_player == X and fake_story.calls == 0
+    assert sg._place(5, 5) is True
+    assert sg.battle.current_player == O
+    assert not sg.enemy_item_buttons[0].enabled
+    assert not sg.end_turn_button.enabled
+    grid = sg.battle.board.grid
+    sg.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN,
+            button=1,
+            pos=cell_pos(sg.board, 6, 6),
+        )
+    )
+    assert grid[6][6] == Board.EMPTY and sg.battle.current_player == O
+    saved_interlude = sg._interlude
+    saved_text = sg.interlude_text
+    sg._interlude = {"lines": [("n", "wait")], "index": 0, "on_done": None}
+    sg.interlude_text = "wait"
+    sg.update()
+    assert fake_story.calls == 0 and grid[0][0] == Board.EMPTY
+    sg._interlude = saved_interlude
+    sg.interlude_text = saved_text
+    app.flow.dialog_active = True
+    sg.update()
+    assert fake_story.calls == 0 and sg.battle.current_player == O
+    app.flow.dialog_active = False
+    sg.update()
+    assert fake_story.calls == 1
+    assert grid[0][0] == O
+    assert sg.battle.current_player == X
+    assert sg.battle.items[O][0] is None
+    assert not sg.enemy_item_buttons[0].enabled
+
+    # Locked AI turn: no stone placed, End Turn completes the turn.
+    sg.start_battle("tra_sua")
+    lock_fake = FakeStoryOpponent(
+        {"item_slot": None, "move": (1, 1), "end_turn": False}
+    )
+    sg.opponent = lock_fake
+    app.step()
+    assert sg._place(5, 5) is True
+    assert sg.battle.current_player == O
+    sg.battle.move_lock[O] = True
+    sg._refresh_ui()
+    assert not sg.end_turn_button.enabled
+    sg.update()
+    assert lock_fake.calls == 1
+    assert sg.battle.current_player == X
+    assert sg.battle.board.grid[1][1] == Board.EMPTY
+    assert sg.battle.move_lock[O] is False
+
+    # Disabling the setting restores local two-player control.
+    settings.STORY_AI_ENABLED = False
+    try:
+        sg.start_battle("tra_sua")
+        manual_fake = FakeStoryOpponent(
+            {"item_slot": 0, "move": (0, 0), "end_turn": False}
+        )
+        sg.opponent = manual_fake
+        app.step()
+        assert sg._place(5, 5) is True
+        assert sg.battle.current_player == O
+        assert sg.enemy_item_buttons[0].enabled
+        sg.update()
+        assert manual_fake.calls == 0
+        assert sg.battle.board.grid[0][0] == Board.EMPTY
+        sg.handle_event(
+            pygame.event.Event(
+                pygame.MOUSEBUTTONDOWN,
+                button=1,
+                pos=cell_pos(sg.board, 2, 2),
+            )
+        )
+        assert sg.battle.board.grid[2][2] == O
+        assert sg.battle.current_player == X
+    finally:
+        settings.STORY_AI_ENABLED = old_ai_enabled
+        sg.opponent = None
+        sg.start_battle("tutorial_khoa")
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
     import torch
     from modelPlayer import ModelPlayer

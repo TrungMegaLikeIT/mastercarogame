@@ -16,7 +16,7 @@ from flow import GameFlow
 class App:
     """Owns the window, the main loop, the screens and the modal dialog."""
 
-    def __init__(self, store=None, opponent=None):
+    def __init__(self, store=None, opponent=None, story_opponent=None):
         self.screen = self.create_screen()
         self.clock = pygame.time.Clock()
         self.flow = GameFlow(
@@ -31,7 +31,9 @@ class App:
             ScreenState.GAME: GameScreen(self.flow, opponent=opponent),
             ScreenState.STORY: StoryScreen(self.flow),
             ScreenState.STORY_SCENE: StorySceneScreen(self.flow),
-            ScreenState.STORY_GAME: StoryGameScreen(self.flow),
+            ScreenState.STORY_GAME: StoryGameScreen(
+                self.flow, opponent=story_opponent
+            ),
         }
         self.state = ScreenState.START
         self.dialog = None
@@ -77,9 +79,11 @@ class App:
 
     def open_dialog(self, dialog):
         self.dialog = dialog
+        self.flow.dialog_active = True
 
     def close_dialog(self):
         self.dialog = None
+        self.flow.dialog_active = False
 
     def quit_app(self):
         self.running = False

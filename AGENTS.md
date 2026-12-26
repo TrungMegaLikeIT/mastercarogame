@@ -33,9 +33,10 @@ function specs, the 25 answered questions).
 
 ## File map (flat modules, run everything from repo root)
 - `main.py` — process bootstrap (`pygame.init` + `pygame.font.init` → `App().run()`).
-- `app.py` — `App(store=None, opponent=None)`: window, main loop, event routing (`handle_event`/
-  `handle_key`), dialog overlay, `navigate()`, `in_game()`. While in GAME with no dialog it calls
-  `GameScreen.play_opponent_turn()` each frame.
+- `app.py` — `App(store=None, opponent=None, story_opponent=None)`: window, main loop, event routing
+  (`handle_event`/`handle_key`), dialog overlay (`flow.dialog_active`), `navigate()`, `in_game()`.
+  While in GAME with no dialog it calls `GameScreen.play_opponent_turn()` each frame; passes
+  `story_opponent` to `StoryGameScreen`.
 - `states.py` — `ScreenState` enum (START, MODE, SETTINGS, GAME, STORY, STORY_SCENE,
   STORY_GAME) and `PlayMode` enum (COMPUTER, SELF_PLAY) with `from_save()`.
 - `screen.py` — `Screen` base: sprite group, `layout()`/`arrange()`, event fan-out, update, render,
@@ -62,10 +63,10 @@ function specs, the 25 answered questions).
 - `fileListView.py` — scrollable save list: name + date + rule, Rename/Delete pills, wheel +
   draggable scrollbar.
 - `flow.py` — `GameFlow`: mode/rule picker (`choose_mode`, `choose_rule(mode)`), new game
-  (`new_game(rule, mode)`), continue, save / save as, leave guard, autosave tick. Story campaign
-  navigation: `open_story()`, `new_story()`, `continue_story()`, `enter_story_battle(key)`,
-  `finish_story_battle(key, won)`, `retry_story_checkpoint()`, `story_tear_continue()`,
-  `finish_story_ending(name)`.
+  (`new_game(rule, mode)`), continue, save / save as, leave guard, autosave tick, `dialog_active`
+  guard for the Story AI. Story campaign navigation: `open_story()`, `new_story()`,
+  `continue_story()`, `enter_story_battle(key)`, `finish_story_battle(key, won)`,
+  `retry_story_checkpoint()`, `story_tear_continue()`, `finish_story_ending(name)`.
 - `session.py` — `GameSession`: linked file (`.tmp` or `.data`), `mode`, `dirty`, `ensure_tmp()`, save,
   autosave; every saved state includes `"mode"`.
 - `items.py` — Story Mode item catalog (`ItemDef`, 13 items), drop groups (Epic / Heal / Other),
@@ -86,8 +87,9 @@ function specs, the 25 answered questions).
 - `storyBattle.py` — `StoryBattle` rules engine: stage-specific fixed HP/DMG/items, HP/DMG/Combo per
   side, 3 item slots each, Line of 5 damage + erase, `use_item()` (real effects for all 13 items),
   Lock/Dark lock turns, Chocolate bar blocking, Can't-move penalty + board reset, Final Boss multi-bar
-  HP, Cheat sheet/Kiệt revive/tear/`cannot_lose`, per-turn item grants/auto enemy item, event queue
-  (`drain_events()`), status synced to `Board`.
+  HP, Cheat sheet/Kiệt revive/tear/`cannot_lose`, `cheat_sheet_used` per-side flags for the AI
+  observation, per-turn item grants/auto enemy item, event queue (`drain_events()`), status synced to
+  `Board`.
 - `storyGuide.py` — `GuidePanel` wrapped bullet widget, full Vietnamese `GUIDE_LINES` and brief
   `SUMMARY_LINES`.
 - `storyScreen.py` — `StoryScreen` hub: title `STORY_TITLE`, brief guide panel + dynamic progress
@@ -97,10 +99,27 @@ function specs, the 25 answered questions).
   choice buttons (locked C hint when threads < 2), interactive `final_move` 5-cell board, scripted
   HUD for Phase 2/Nhánh A, endings/credits panel with False/True/Bad actions; advances on
   click/Space/Enter and number keys.
-- `storyGameScreen.py` — `StoryGameScreen`: `start_battle(stage_key)` with board (`clear_lines=True`,
-  Normal rule), HP/Combo/DMG/item panels, item buttons, End Turn, Save-less flow; scripted quips
-  (once per battle), blocking interludes (Space/Enter/click), Phase 1 tear dialog, result overlay,
-  Continue/Retry buttons. Story battles never touch `flow.session`, SaveStore or Continue.
+- `storyGameScreen.py` — `StoryGameScreen(flow, rng=None, opponent=None)`: `start_battle(stage_key)`
+  with board (`clear_lines=True`, Normal rule), HP/Combo/DMG/item panels, item buttons, End Turn,
+  Save-less flow; scripted quips (once per battle), blocking interludes (Space/Enter/click), Phase 1
+  tear dialog, result overlay, Continue/Retry buttons. With `STORY_AI_ENABLED` the enemy (O) is
+  controlled by `storyModelPlayer` lazily via `_run_ai_turn()` in `update()` (paused during
+  interludes/dialogs and after game over), enemy item buttons/board clicks are blocked, End Turn is
+  hidden on AI turns; `opponent=` injects a test/controller with `choose_turn_action(battle)`;
+  `STORY_AI_ENABLED=False` or missing/broken checkpoint falls back to legal deterministic play.
+  `_place`/`_use_item`/`end_turn` return success bools. Story battles never touch `flow.session`,
+  SaveStore or Continue.
+- `storyModelPlayer.py` — Story Mode AI: `StoryItemNet` exactly matches `CaroItemNet32x5`
+  (`caro-ai-item-v1.pt`: 19 input planes, 32ch, 5 ResBlocks, policy conv 1×1, item head 13 logits,
+  value head); `encode_state(battle, player)` builds 3 board planes + 16 scalar features (HP, combo,
+  shield, holy water, move lock, chocolate block, cheat sheet used, base damage);
+  `board_action_mask`/`item_action_mask` enforce legal empty cells, usable non-passive items (skip
+  index 0; `dark_lock` has no model logit); `StoryModelPlayer.choose_turn_action(battle)` returns
+  `{"item_slot", "move", "end_turn"}` using masked argmax and handles move-lock via End Turn;
+  `StoryFallbackOpponent` is the legal deterministic fallback.
+- `caro-ai-item-v1.pt` (repo root, user-provided) — Story Mode item checkpoint, metadata
+  `size=15`, `win_len=5`, `base_dmg=10`; unlike `modelPlayer.py` checkpoints it has no
+  `format_version`/`rule` and must be loaded by `StoryModelPlayer` (`weights_only=True`).
 - `docs/AI_ITEM_TRAINING_PLAN.md` — plan for training an AI that uses items in Story Mode (MDP,
   state/action encoding, architecture, PPO curriculum, evaluation, integration).
 - `saveStore.py` — `SaveStore`: `.data` IO, sorted listing, rename, delete, `unique_name()`.
@@ -112,7 +131,8 @@ function specs, the 25 answered questions).
 - `caro_model.pth` — freestyle policy-network checkpoint (`format_version` 91, `rule` `freestyle`).
 - `vncaromodel.pth` — Vietnamese-rule policy-network checkpoint (`format_version` 91-vn-2, `rule`
   `caro-vn-overline-always-edge-blocked`), tuned for the chặn 2 đầu rule; same arch as `caro_model.pth`.
-- `settings.py` — every tunable (display, UI, board, dialog, rule chooser, autosave).
+- `settings.py` — every tunable (display, UI, board, dialog, rule chooser, autosave, Story AI
+  `STORY_AI_ENABLED` / `STORY_AI_CHECKPOINT`).
 - `assets.py` — `load(*path)`, `font(size, unicode)`, `nine_slice()`; the only asset loader.
 - `config.py` — username in `user_data/setting.ini`; `use_file()` redirects it for tests.
 - `textures.py` — `solid_texture(size, color)`, the only texture factory.
@@ -153,10 +173,15 @@ function specs, the 25 answered questions).
 - **Story Mode** (separate from PvP / Vs AI): Start button `Story Mode` opens the hub
   (`ScreenState.STORY`) with brief guide panel, Start/Continue/Restart confirm/Guide dialog/Back and
   progress summary. The full scripted campaign (`kich_ban_storymode_day_du.docx`, transcribed into
-  `storyData.STORY_BODY`) alternates visual-novel scenes (`STORY_SCENE`) and 12 local 2-player
-  battles (`STORY_GAME`, keyed by `tutorial_khoa`, `tra_sua`, `cu_dem`, `huy`, `giu_cho`, `deadline`,
+  `storyData.STORY_BODY`) alternates visual-novel scenes (`STORY_SCENE`) and 12 Story battles
+  (`STORY_GAME`, keyed by `tutorial_khoa`, `tra_sua`, `cu_dem`, `huy`, `giu_cho`, `deadline`,
   `quang`, `duc`, `thu_thu`, `hoc_bong`, `kiet`, `trung_phase1`; fixed stats/items in
-  `settings.STORY_BATTLES`). Dialogue substitutes `{Tên}` with the configured username; choices add
+  `settings.STORY_BATTLES`). By default the Story enemy is the AI (`storyModelPlayer.py` using
+  `caro-ai-item-v1.pt`); it loads once lazily on the enemy turn, chooses item use + board move from
+  the model's masked outputs, handles move-lock with End Turn, and falls back to legal deterministic
+  play if the checkpoint is missing/invalid. Setting `settings.STORY_AI_ENABLED = False` restores
+  local 2-player control (or inject `App(story_opponent=...)`). Dialogue substitutes `{Tên}` with
+  the configured username; choices add
   hidden points `threads` (Sợi dây) and per-character `bonds` (Khoa/Huy/Đức/Quang/Kiệt). Per-battle
   quips fire at most once via triggers; Kiệt revives once to 30 HP; Phase 1 (Trung 250 HP/25 DMG,
   player 100 HP/30 DMG per line) has HP-threshold interludes (200/125/60), per-turn item granting and
@@ -184,6 +209,7 @@ function specs, the 25 answered questions).
 - `assets/kenney_ui-pack/` and `assets/kenney_boardgame-pack/` are git-ignored; the images the game
   uses are copied into tracked folders (`assets/ui/buttons/`, `board/`, `pieces/`, `panels/`, `fonts/`).
 - `user_data/` is git-ignored; tests inject `SaveStore(<temp dir>)` into `App(store=...)` and redirect
-  `config.use_file(<temp ini>)`. `App(opponent=...)` injects a fake opponent for headless tests.
+  `config.use_file(<temp ini>)`. `App(opponent=...)` injects a fake opponent for headless tests;
+  `App(story_opponent=...)` injects a Story battle controller (`choose_turn_action(battle)`).
 - Screens are never re-created on transitions; `SettingScreen.configure()` must reset `_laid_out_size`
   so `arrange()` re-runs after the button set changes.

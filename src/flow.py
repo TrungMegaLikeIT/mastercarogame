@@ -26,6 +26,7 @@ class GameFlow:
         self.game = None
         self.story_game = None
         self.story_scene = None
+        self.dialog_active = False
 
     def set_game(self, game):
         self.game = game
