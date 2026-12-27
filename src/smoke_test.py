@@ -26,6 +26,7 @@ from gameRule import DEFAULT_RULE, RULES, VietnamRule
 from items import ITEMS_BY_KEY, roll_item, roll_starting_items
 from ruleChooser import RuleChooser
 from saveStore import SaveStore
+from TextBox import TextBox
 from states import PlayMode, ScreenState
 from storyBattle import (
     STATUS_DRAW,
@@ -3078,6 +3079,120 @@ def main():
     assert move is not None
     assert vn_board.grid[move[0]][move[1]] == Board.EMPTY
     assert vn_board.grid[7][7] == Board.PLAYER_X and vn_board.grid[move[0]][move[1]] == Board.EMPTY
+
+    # --- Text editing shortcuts (merged from feature/textbox-shortcuts) ---
+    def key_event(key, mod=0, text=""):
+        return pygame.event.Event(pygame.KEYDOWN, key=key, mod=mod, unicode=text)
+
+    def type_text(box, value):
+        for character in value:
+            box.handle_event(key_event(0, 0, character))
+
+    box = TextBox("hello world", max_length=40)
+    box.activate()
+    assert (box.caret, box.anchor) == (11, 11)
+    box.handle_event(key_event(pygame.K_HOME))
+    assert box.caret == 0
+    box.handle_event(key_event(pygame.K_END))
+    assert box.caret == 11
+    box.handle_event(key_event(pygame.K_LEFT, pygame.KMOD_CTRL))
+    assert box.caret == 6
+    box.handle_event(key_event(pygame.K_LEFT, pygame.KMOD_CTRL))
+    assert box.caret == 0
+    box.handle_event(key_event(pygame.K_END, pygame.KMOD_SHIFT))
+    assert (box.caret, box.anchor) == (11, 0)
+    box.handle_event(key_event(0, 0, "hi"))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL))
+    assert box.text == "hello world"
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL | pygame.KMOD_SHIFT))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_z, pygame.KMOD_CTRL))
+    assert box.text == "hello world"
+    box.handle_event(key_event(pygame.K_y, pygame.KMOD_CTRL))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_a, pygame.KMOD_CTRL))
+    box.handle_event(key_event(pygame.K_x, pygame.KMOD_CTRL))
+    assert box.text == ""
+    box.handle_event(key_event(pygame.K_v, pygame.KMOD_CTRL))
+    assert box.text == "hi"
+    box.handle_event(key_event(pygame.K_BACKSPACE, pygame.KMOD_CTRL))
+    assert box.text == ""
+    box.handle_event(key_event(pygame.K_TAB))
+    assert box.text == " " * settings.TAB_SPACES
+    box.set_text("abc")
+    box.handle_event(key_event(pygame.K_TAB))
+    assert box.text == "abc" + " " * settings.TAB_SPACES
+    limited = TextBox("", max_length=5)
+    limited.activate()
+    type_text(limited, "abcdef")
+    assert limited.text == "abcde"
+    box.set_text("abc")
+    box.caret = box.anchor = 0
+    box.handle_event(key_event(pygame.K_DELETE))
+    assert box.text == "bc"
+    box.set_text("abcdef")
+    box.handle_event(key_event(pygame.K_BACKSPACE))
+    assert box.text == "abcde"
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS)
+    assert box.text == "abcd"
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS)
+    assert box.text == "abc"
+    box.handle_event(
+        pygame.event.Event(pygame.KEYUP, key=pygame.K_BACKSPACE, mod=0)
+    )
+    box.update(now=box._repeat_at + settings.REPEAT_INTERVAL_MS * 10)
+    assert box.text == "abc"
+    box.set_text("one two three")
+    box.rect.topleft = (0, 0)
+    word_x = (
+        settings.TEXTBOX_INSET
+        + box.font.size("one ")[0]
+        + box.font.size("tw")[0] // 2
+    )
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(word_x, 40), clicks=2, mod=0
+        )
+    )
+    span = box._selection()
+    assert span is not None and box.text[span[0]:span[1]] == "two"
+    box.set_text("abcdef")
+    left_x = settings.TEXTBOX_INSET + 2
+    right_x = settings.TEXTBOX_INSET + box.font.size("abcd")[0]
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(left_x, 40), clicks=1, mod=0
+        )
+    )
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEMOTION, pos=(right_x, 40), rel=(10, 0), buttons=(1, 0, 0)
+        )
+    )
+    box.handle_event(
+        pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(right_x, 40))
+    )
+    span = box._selection()
+    assert span == (0, 4)
+    box.caret = box.anchor = 0
+    box.handle_event(
+        pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN,
+            button=1,
+            pos=(right_x, 40),
+            clicks=1,
+            mod=pygame.KMOD_SHIFT,
+        )
+    )
+    assert (box.caret, box.anchor) == (4, 0)
+    changes = []
+    changed = TextBox("", on_change=changes.append)
+    changed.activate()
+    type_text(changed, "a")
+    assert changes == ["a"]
+    changed.handle_event(key_event(pygame.K_RETURN))
+    assert not changed.focused
 
     game.close()
     app.flow.close()
