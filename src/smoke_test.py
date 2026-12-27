@@ -337,18 +337,25 @@ def main():
     click(app, cell_pos(game.board, 10, 10))
     assert game.board.grid == locked
 
-    # Undo after a win clears the winning line and unlocks the board.
-    assert game.undo_button.enabled
+    # Undo after a win is locked: clicks/calls are no-ops.
+    assert game.board.is_over and game.board.status == Board.STATUS_X_WINS
+    assert game.undo_button.enabled is False
+    locked_grid = [row[:] for row in game.board.grid]
+    locked_moves = list(game.board.moves)
+    locked_wins = list(game.board.win_cells)
+    locked_last = game.board.last_move
     click(app, game.undo_button.rect.center)
-    assert game.board.status == Board.STATUS_PLAYING
-    assert game.board.win_cells == []
-    assert game.board.current_player == Board.PLAYER_X
-    assert game.board.grid[0][settings.WIN_LENGTH - 1] == Board.EMPTY
-    assert game.board.last_move == (1, settings.WIN_LENGTH - 2)
-    assert game.status_label.text == "Turn: X"
-    click(app, cell_pos(game.board, 0, settings.WIN_LENGTH - 1))
+    assert game.board.grid == locked_grid
+    assert game.board.moves == locked_moves
     assert game.board.status == Board.STATUS_X_WINS
+    assert game.board.win_cells == locked_wins
+    assert game.board.last_move == locked_last
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.undo() is False
+    assert app.flow.undo() is False
+    assert game.board.undo() is None
     assert game.status_label.text == "X wins!"
+    assert game.undo_button.enabled is False
 
     # --- Luật chơi ------------------------------------------------------
     # Luật Việt Nam: đúng 5 quân chỉ không thắng khi CẢ HAI đầu đều bị chặn.
@@ -466,16 +473,22 @@ def main():
     assert board.place(14, 14) is True
     assert board.status == Board.STATUS_DRAW
     assert game.status_label.text == "Draw"
-    # Undo after a draw clears the draw state and resumes play.
+    # Undo after a draw is locked too.
+    assert game.board.is_over and game.board.status == Board.STATUS_DRAW
+    assert game.board.end_reason == Board.END_REASON_FULL
+    assert game.undo_button.enabled is False
+    draw_grid = [row[:] for row in game.board.grid]
+    draw_moves = list(game.board.moves)
+    draw_current = game.board.current_player
     click(app, game.undo_button.rect.center)
-    assert game.board.status == Board.STATUS_PLAYING
-    assert not game.board.is_over
-    assert game.board.win_cells == []
-    assert game.board.current_player == Board.PLAYER_O
-    assert game.board.grid[14][14] == Board.EMPTY
-    assert game.status_label.text == "Turn: O"
-    click(app, cell_pos(game.board, 14, 14))
+    assert game.board.grid == draw_grid
+    assert game.board.moves == draw_moves
     assert game.board.status == Board.STATUS_DRAW
+    assert game.board.win_cells == []
+    assert game.board.current_player == draw_current
+    assert game.undo() is False
+    assert app.flow.undo() is False
+    assert game.board.undo() is None
     assert game.status_label.text == "Draw"
 
     # New Game clears everything again.
@@ -787,20 +800,27 @@ def main():
             assert game.board.moves[-1][2] == Board.PLAYER_O
     assert game.board.status == Board.STATUS_X_WINS
     assert game.status_label.text == "You win!"
-    # Undo after human wins removes only the winning X stone and clears the win.
+    # Undo after human wins is locked (no history bump, no AI call).
+    assert game.board.status == Board.STATUS_X_WINS
+    assert game.status_label.text == "You win!"
+    assert game.undo_button.enabled is False
+    win_moves = list(game.board.moves)
+    win_grid = [row[:] for row in game.board.grid]
+    win_calls = fake.calls
+    win_history = game._history_id
     click(app, game.undo_button.rect.center)
     app.step()
-    assert game.board.status == Board.STATUS_PLAYING
-    assert game.board.win_cells == []
-    assert game.board.current_player == Board.PLAYER_X
-    assert len(game.board.moves) == settings.WIN_LENGTH * 2 - 2
-    assert game.board.grid[0][settings.WIN_LENGTH - 1] == Board.EMPTY
-    assert game.status_label.text == "Your turn (X)"
-    calls_after_undo = fake.calls
-    app.step()
-    assert fake.calls == calls_after_undo
+    assert game.board.status == Board.STATUS_X_WINS
+    assert game.board.moves == win_moves
+    assert game.board.grid == win_grid
+    assert game.undo() is False
+    assert app.flow.undo() is False
+    assert game.board.undo() is None
+    assert game._history_id is win_history
+    assert fake.calls == win_calls
+    assert game.status_label.text == "You win!"
 
-    # Undo after AI wins rolls back both the AI's winning stone and X's last one.
+    # Undo after AI wins is locked too.
     game.flow.new_game(mode=PlayMode.COMPUTER)
     app.step()
     for row, col in ((0, 0), (0, 1), (0, 2), (0, 3), (1, 0)):
@@ -808,19 +828,20 @@ def main():
         wait_for_opponent(app, game.board)
     assert game.board.status == Board.STATUS_O_WINS
     assert game.status_label.text == "AI wins!"
+    assert game.undo_button.enabled is False
+    o_moves = list(game.board.moves)
+    o_grid = [row[:] for row in game.board.grid]
+    o_calls = fake.calls
     click(app, game.undo_button.rect.center)
     app.step()
-    assert game.board.status == Board.STATUS_PLAYING
-    assert game.board.win_cells == []
-    assert game.board.current_player == Board.PLAYER_X
-    assert len(game.board.moves) == 8
-    assert game.board.grid[14][10] == Board.EMPTY
-    assert game.board.grid[1][0] == Board.EMPTY
-    assert game.board.grid[14][11] == Board.PLAYER_O
-    assert game.status_label.text == "Your turn (X)"
-    calls_after_undo = fake.calls
-    app.step()
-    assert fake.calls == calls_after_undo
+    assert game.board.status == Board.STATUS_O_WINS
+    assert game.board.moves == o_moves
+    assert game.board.grid == o_grid
+    assert game.undo() is False
+    assert app.flow.undo() is False
+    assert game.board.undo() is None
+    assert fake.calls == o_calls
+    assert game.status_label.text == "AI wins!"
 
     # Undo while the AI is to move cancels the pending reply.
     game.flow.new_game(mode=PlayMode.COMPUTER)
@@ -2132,6 +2153,902 @@ def main():
         settings.STORY_AI_ENABLED = old_ai_enabled
         sg.opponent = None
         sg.start_battle("tutorial_khoa")
+    # --- Post-game evaluation, resign, secure saves and AI advisors -------
+    import logging
+    import threading
+    from fractions import Fraction
+
+    import gameEvaluation as ge
+    from evaluationScreen import EvaluationScreen
+    from evaluationService import EvaluationService
+    from gameEvaluation import (
+        EvalSnapshot,
+        build_evaluation,
+        display_scores,
+        format_score,
+        round_half_away,
+        snapshot_from_board,
+        snapshot_from_state,
+    )
+    from positionEval import (
+        ClassicEvaluator,
+        FallbackEvaluator,
+        PositionState,
+        SearchValueEvaluator,
+        make_default_evaluator,
+        terminal_result,
+    )
+    from screen import Screen
+    from storyModelPlayer import StoryAdvisor
+
+    def make_snap(
+        moves, status, *, rule="normal", win_length=5, current_player=1,
+        end_reason=None, resigned_by=None, mode="self_play",
+        snapshot_id=1, epoch=1, win_cells=None,
+    ):
+        state = {
+            "rows": 15,
+            "cols": 15,
+            "win_length": win_length,
+            "rule": rule,
+            "moves": [list(move) for move in moves],
+            "current_player": current_player,
+            "status": status,
+        }
+        if end_reason is not None:
+            state["end_reason"] = end_reason
+        if resigned_by is not None:
+            state["resigned_by"] = resigned_by
+        if win_cells is not None:
+            state["win_cells"] = win_cells
+        return snapshot_from_state(
+            state, mode_value=mode, snapshot_id=snapshot_id, epoch=epoch
+        )
+
+    class SeqEvaluator:
+        evaluator_id = "seq-eval"
+        contract_version = 1
+
+        def __init__(self, values):
+            self.values = list(values)
+            self.calls = 0
+
+        def evaluate(self, state):
+            value = self.values[self.calls] if self.calls < len(self.values) else 0.0
+            self.calls += 1
+            return value
+
+    # Board resign domain rules + secure save compatibility (T10/T11/T12).
+    resign_board = Board()
+    callback_count = []
+    resign_board = Board(on_move=lambda b: callback_count.append(1))
+    assert resign_board.resign("Z") is False
+    assert resign_board.resign(99) is False
+    assert resign_board.resign(True) is False
+    assert resign_board.resign(Board.PLAYER_O) is False  # not current player
+    assert resign_board.resign(Board.PLAYER_X) is True
+    assert callback_count == []
+    assert resign_board.status == Board.STATUS_O_WINS
+    assert resign_board.end_reason == Board.END_REASON_RESIGN
+    assert resign_board.resigned_by == "X"
+    assert resign_board.win_cells == []
+    assert resign_board.current_player == Board.PLAYER_X
+    assert resign_board.last_move is None
+    assert resign_board.resign() is False
+    assert resign_board.undo() is None
+    resign_state = resign_board.to_state()
+    assert resign_state["end_reason"] == "resign"
+    assert resign_state["resigned_by"] == "X"
+    assert resign_state["win_length"] == settings.WIN_LENGTH
+    for forbidden in ("P", "Q", "S", "p_x", "q", "score", "evaluation"):
+        assert forbidden not in resign_state
+    reloaded = Board()
+    reloaded.load_state(resign_state)
+    assert reloaded.status == Board.STATUS_O_WINS
+    assert reloaded.end_reason == Board.END_REASON_RESIGN
+    assert reloaded.resigned_by == "X"
+    assert reloaded.win_cells == []
+    assert reloaded.undo() is None
+
+    # Old terminal line save (no metadata) is inferred and win_cells rebuilt.
+    line_moves = []
+    for col in range(settings.WIN_LENGTH):
+        line_moves.append([0, col, Board.PLAYER_X])
+        if col < settings.WIN_LENGTH - 1:
+            line_moves.append([1, col, Board.PLAYER_O])
+    legacy_line = Board()
+    legacy_line.load_state({
+        "rule": "normal",
+        "moves": line_moves,
+        "current_player": Board.PLAYER_X,
+        "status": Board.STATUS_X_WINS,
+    })
+    assert legacy_line.end_reason == Board.END_REASON_LINE
+    assert legacy_line.resigned_by is None
+    assert len(legacy_line.win_cells) == settings.WIN_LENGTH
+    assert legacy_line.undo() is None
+
+    # Mismatched resign metadata with a real line normalizes to line.
+    mismatch = Board()
+    mismatch.load_state({
+        "rule": "normal",
+        "moves": line_moves,
+        "current_player": Board.PLAYER_X,
+        "status": Board.STATUS_X_WINS,
+        "end_reason": "resign",
+        "resigned_by": "X",  # X resigning should make O win, not X
+    })
+    assert mismatch.status == Board.STATUS_X_WINS
+    assert mismatch.end_reason == Board.END_REASON_LINE
+    assert mismatch.resigned_by is None
+    assert len(mismatch.win_cells) == settings.WIN_LENGTH
+
+    # Mismatched/unjunkable resign metadata normalizes to playing, never fabricates.
+    junk = Board()
+    junk.load_state({
+        "rule": "normal",
+        "moves": [[0, 0, Board.PLAYER_X], [1, 1, Board.PLAYER_O]],
+        "current_player": Board.PLAYER_X,
+        "status": Board.STATUS_X_WINS,
+        "end_reason": "resign",
+        "resigned_by": "X",
+    })
+    assert junk.status == Board.STATUS_PLAYING
+    assert junk.end_reason is None and junk.resigned_by is None
+    assert junk.win_cells == []
+    assert junk.current_player == Board.PLAYER_X
+
+    # Resign save with a 5-line on the board still has empty win_cells.
+    resign_with_five = Board()
+    resign_with_five.load_state({
+        "rule": "normal",
+        "moves": line_moves + [[2, 2, Board.PLAYER_O]],
+        "current_player": Board.PLAYER_X,
+        "status": Board.STATUS_O_WINS,
+        "end_reason": "resign",
+        "resigned_by": "X",
+        "win_cells": [[0, 0], [0, 1]],
+    })
+    assert resign_with_five.end_reason == Board.END_REASON_RESIGN
+    assert resign_with_five.resigned_by == "X"
+    assert resign_with_five.win_cells == []
+
+    # Old playing save keeps stored playing status even if moves contain a line.
+    old_playing = Board()
+    old_playing.load_state({
+        "rule": "normal",
+        "moves": line_moves,
+        "current_player": Board.PLAYER_X,
+        "status": Board.STATUS_PLAYING,
+    })
+    assert old_playing.status == Board.STATUS_PLAYING
+    assert old_playing.end_reason is None and old_playing.resigned_by is None
+    assert old_playing.undo() is not None
+
+    # Unknown status and invalid moves/types are safely normalized.
+    unknown = Board()
+    unknown.load_state({
+        "rule": "normal",
+        "moves": [[0, 0, Board.PLAYER_X], [0, 0, Board.PLAYER_O], "bad", [99, 0, Board.PLAYER_O]],
+        "current_player": "bad",
+        "status": "mystery",
+        "extra_key": "ignored",
+    })
+    assert unknown.status == Board.STATUS_PLAYING
+    assert unknown.end_reason is None and unknown.resigned_by is None
+    assert len(unknown.moves) == 1
+    assert unknown.current_player == Board.PLAYER_O
+
+    # Exact scoring examples and invariants (PG §5.7, D1-D14).
+    ex1_moves = [
+        (0, 0, 1), (1, 0, 2), (0, 1, 1), (1, 1, 2),
+        (0, 2, 1), (1, 2, 2), (0, 3, 1),
+    ]
+    ex1 = make_snap(ex1_moves, "x_wins", mode="self_play")
+    ex1_eval = SeqEvaluator([0.0, 0.20, 0.10, 0.45, 0.30, 0.70, 0.55])
+    ex1_result = build_evaluation(ex1, evaluator=ex1_eval)
+    assert [f.position_score for f in ex1_result.frames] == [0, 20, 10, 45, 30, 70, 55, 100]
+    assert ex1_result.q == Fraction(65, 12)
+    assert ex1_result.s == 67 and ex1_result.e_x == 84 and ex1_result.e_o == 16
+    assert ex1_result.e_x + ex1_result.e_o == 100
+    assert ex1_result.r == 100 and ex1_result.evaluator_id == "seq-eval"
+    assert ex1_result.fallback_used is False
+    assert ex1_eval.calls == 7  # terminal frame never calls evaluator
+
+    ex2 = make_snap(
+        [(0, 0, 1), (2, 0, 2)], "x_wins", current_player=2,
+        end_reason="resign", resigned_by="O", mode="self_play",
+    )
+    ex2_result = build_evaluation(
+        ex2, evaluator=SeqEvaluator([0.0, 0.25, 0.15])
+    )
+    assert ex2_result.q == Fraction(15, 4)
+    assert ex2_result.s == 66 and ex2_result.r == 100
+    assert ex2_result.result_frame is not None
+    assert ex2_result.result_frame.index == 3
+    assert ex2_result.result_frame.result_frame is True
+    assert ex2_result.result_frame.win_cells == ()
+    assert ex2_result.result_frame.position_score == 100
+    assert ex2_result.result_frame.grid == ex2_result.frames[2].grid
+    assert len(ex2_result.frames) == 4
+
+    ex3_empty = SeqEvaluator([])
+    ex3 = make_snap(
+        [], "o_wins", end_reason="resign", resigned_by="X"
+    )
+    ex3_result = build_evaluation(ex3, evaluator=ex3_empty)
+    assert ex3_result.q == 0 and ex3_result.r == -100 and ex3_result.s == -65
+    assert ex3_result.e_x == 18 and ex3_result.e_o == 82
+    assert ex3_result.e_x + ex3_result.e_o == 100
+    assert ex3_empty.calls == 1  # only the initial position frame
+    assert len(ex3_result.frames) == 2
+    assert ex3_result.frames[0].grid == tuple(tuple([0] * 15) for _ in range(15))
+    assert ex3_result.result_frame.result_frame is True
+
+    # Draw uses the unified formula (R=0, S = round(w_Q * Q), never forced 0).
+    ex4_moves = [(0, 0, 1), (2, 0, 2), (0, 1, 1), (2, 1, 2), (0, 2, 1)]
+    ex4 = make_snap(ex4_moves, "draw", end_reason="full")
+    ex4_result = build_evaluation(
+        ex4, evaluator=SeqEvaluator([0.0, 1.0, 0.5, 1.0, 1.0])
+    )
+    assert [f.position_score for f in ex4_result.frames] == [0, 100, 50, 100, 100, 0]
+    assert ex4_result.r == 0
+    assert ex4_result.q == Fraction(-25, 12)
+    assert ex4_result.s == round_half_away(
+        Fraction(str(settings.GAME_EVAL_QUALITY_WEIGHT)) * ex4_result.q
+    )
+    assert ex4_result.s == -1
+    assert display_scores(60) == (80, 20)
+    assert display_scores(0) == (50, 50)
+    assert display_scores(-100) == (0, 100)
+    assert ex4_result.e_x + ex4_result.e_o == 100
+    for frame in ex4_result.frames:
+        assert frame.e_x + frame.e_o == 100
+        assert 0 <= frame.e_x <= 100 and 0 <= frame.e_o <= 100
+        assert -100 <= frame.position_score <= 100
+
+    # Rounding half-away and score formatting.
+    for value, expected in (
+        (Fraction(5, 2), 3), (Fraction(-5, 2), -3),
+        (Fraction(1, 2), 1), (Fraction(-1, 2), -1),
+        (Fraction(0), 0), (Fraction(-1, 3), 0),
+    ):
+        assert round_half_away(value) == expected
+    assert format_score(67) == "+67"
+    assert format_score(-67) == "-67"
+    assert format_score(0) == "0"
+
+    # Evaluator contract: clamp/NaN/None/exception fallback per frame.
+    class ScriptedEvaluator:
+        evaluator_id = "scripted-eval"
+        contract_version = 1
+
+        def __init__(self, actions):
+            self.actions = dict(actions)
+            self.calls = []
+
+        def evaluate(self, state):
+            self.calls.append(len(state.moves))
+            kind, value = self.actions[len(state.moves)]
+            if kind == "raise":
+                raise RuntimeError("boom")
+            return value
+
+    scripted = ScriptedEvaluator({
+        0: ("value", 0.2),
+        1: ("value", float("nan")),
+        2: ("value", None),
+    })
+    mixed = make_snap(
+        [(0, 0, 1), (1, 1, 2), (0, 1, 1)], "x_wins"
+    )
+    mixed_result = build_evaluation(mixed, evaluator=scripted)
+    assert scripted.calls == [0, 1, 2]
+    assert mixed_result.frames[0].position_score == 20
+    assert mixed_result.frames[0].source == "model"
+    assert mixed_result.frames[0].fallback_used is False
+    assert mixed_result.frames[1].fallback_used is True
+    assert mixed_result.frames[2].fallback_used is True
+    assert mixed_result.frames[1].source == "fallback"
+    assert mixed_result.frames[-1].position_score == 100
+    assert mixed_result.evaluator_id == "scripted-eval"
+    assert mixed_result.fallback_used is True
+
+    raise_eval = ScriptedEvaluator({
+        0: ("raise", None), 1: ("raise", None), 2: ("raise", None)
+    })
+    raise_result = build_evaluation(mixed, evaluator=raise_eval)
+    assert raise_eval.calls == [0, 1, 2]
+    assert raise_result.evaluator_id == "fallback"
+    assert all(f.source == "fallback" for f in raise_result.frames[:-1])
+    assert raise_result.frames[-1].source == "terminal"
+    assert raise_result.evaluator_id == "fallback"
+
+    clamp_eval = SeqEvaluator([1.2, -1.2, 1.2])
+    clamp_result = build_evaluation(mixed, evaluator=clamp_eval)
+    assert clamp_result.frames[0].position_score == 100
+    assert clamp_result.frames[1].position_score == -100
+    assert clamp_result.frames[0].fallback_used is True
+    assert clamp_result.frames[0].source == "model"
+    assert clamp_result.evaluator_id == "seq-eval"
+
+    # Weight validation: invalid weights log and fall back to 0.65/0.35.
+    old_wr = settings.GAME_EVAL_RESULT_WEIGHT
+    old_wq = settings.GAME_EVAL_QUALITY_WEIGHT
+    try:
+        settings.GAME_EVAL_RESULT_WEIGHT = 0.5
+        settings.GAME_EVAL_QUALITY_WEIGHT = 0.5
+        invalid_weights = build_evaluation(
+            make_snap(ex1_moves, "x_wins"), evaluator=SeqEvaluator(
+                [0.0, 0.2, 0.1, 0.45, 0.3, 0.7, 0.55]
+            )
+        )
+        assert invalid_weights.s == 67
+        assert invalid_weights.q == Fraction(65, 12)
+    finally:
+        settings.GAME_EVAL_RESULT_WEIGHT = old_wr
+        settings.GAME_EVAL_QUALITY_WEIGHT = old_wq
+
+    # Fallback evaluator: deterministic, rule-aware, strictly bounded.
+    fb = FallbackEvaluator()
+    flat_grid = tuple(tuple([0] * 15) for _ in range(15))
+    fb_state = PositionState(
+        rule_key="normal", rows=15, cols=15, win_length=5,
+        grid=flat_grid, current_player="X", moves=(), last_move=None,
+        status="playing",
+    )
+    fb_value = fb.evaluate(fb_state)
+    assert fb.evaluate(fb_state) == fb_value
+    assert isinstance(fb_value, float) and -1.0 < fb_value < 1.0
+    assert make_default_evaluator().evaluator_id == "fallback"
+    missing_classic = ClassicEvaluator(
+        model_player_factory=lambda key: (_ for _ in ()).throw(RuntimeError("missing"))
+    )
+    assert missing_classic.evaluate(fb_state) is None
+    assert "dark_lock" not in __import__("storyModelPlayer").MODEL_ITEM_INDEX
+
+    # Fallback rule awareness: Vietnam rejects an exactly-5 blocked line.
+    blocked_grid = [[0] * 15 for _ in range(15)]
+    for col in range(1, 6):
+        blocked_grid[7][col] = 1  # X run 5, both ends blocked by O/edge? col0 empty -> block with O
+    blocked_grid[7][0] = 2
+    blocked_grid[7][6] = 2
+    normalized_grid = tuple(tuple(row) for row in blocked_grid)
+    normal_state = PositionState(
+        rule_key="normal", rows=15, cols=15, win_length=5,
+        grid=normalized_grid, current_player="O", moves=(), last_move=None,
+        status="playing",
+    )
+    viet_state = PositionState(
+        rule_key="vietnam", rows=15, cols=15, win_length=5,
+        grid=normalized_grid, current_player="O", moves=(), last_move=None,
+        status="playing",
+    )
+    assert terminal_result(normal_state) is None
+    assert fb.evaluate(normal_state) > fb.evaluate(viet_state)
+    assert -1.0 < fb.evaluate(normal_state) < 1.0
+    assert -1.0 < fb.evaluate(viet_state) < 1.0
+
+    # Snapshot detachment (D12): mutating the live board cannot change snapshot.
+    def_board = Board()
+    def_board.place(7, 7)
+    def_board.place(7, 8)
+    detached = snapshot_from_board(def_board, mode_value="self_play", snapshot_id=5, epoch=6)
+    old_moves = detached.moves
+    old_grid = detached.frames[-1].grid
+    def_board.place(7, 9)
+    assert detached.moves == old_moves
+    assert detached.frames[-1].grid == old_grid
+    assert isinstance(detached.moves, tuple)
+    assert isinstance(detached.frames, tuple)
+    assert all(isinstance(row, tuple) for row in detached.frames[-1].grid)
+
+    # EvaluationService: per-position cache, sync mode, cancellation, tokens.
+    cache_snap1 = make_snap(
+        [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+        snapshot_id=10, epoch=10,
+    )
+    cache_snap2 = make_snap(
+        [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+        snapshot_id=11, epoch=11,
+    )
+    cache_eval = SeqEvaluator([0.1, 0.2, 0.3])
+    svc = EvaluationService(evaluator=cache_eval)
+    try:
+        token1 = svc.start(cache_snap1)
+        assert token1 is not None
+        deadline = monotonic() + 5
+        while svc.poll() is None:
+            assert monotonic() < deadline
+            pygame.time.wait(5)
+        first = svc.poll()
+        assert first is not None and first.snapshot_id == 10
+        calls_after_first = cache_eval.calls
+        token2 = svc.start(cache_snap2)
+        assert token2 != token1
+        deadline = monotonic() + 5
+        while svc.poll() is None:
+            assert monotonic() < deadline
+            pygame.time.wait(5)
+        second = svc.poll()
+        assert second is not None and second.snapshot_id == 11
+        assert cache_eval.calls == calls_after_first
+        assert svc.hits >= 1
+        assert any(f.cached for f in second.frames)
+        assert svc.status()["complete"] is True
+        assert svc.cache_size() <= settings.GAME_EVAL_CACHE_CAPACITY
+        # Sync mode computes immediately.
+        old_async = settings.GAME_EVAL_ASYNC
+        try:
+            settings.GAME_EVAL_ASYNC = False
+            sync_snap = make_snap(
+                [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+                snapshot_id=12, epoch=12,
+            )
+            svc.start(sync_snap)
+            assert svc.poll() is not None
+        finally:
+            settings.GAME_EVAL_ASYNC = old_async
+        # LRU capacity and clear_cache.
+        old_cap = settings.GAME_EVAL_CACHE_CAPACITY
+        try:
+            settings.GAME_EVAL_CACHE_CAPACITY = 1
+            svc.clear_cache()
+            for idx, rule in enumerate(("normal", "vietnam", "normal")):
+                cap_snap = make_snap(
+                    [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+                    rule=rule, snapshot_id=20 + idx, epoch=20 + idx,
+                )
+                svc.start(cap_snap)
+                deadline = monotonic() + 5
+                while svc.poll() is None:
+                    assert monotonic() < deadline
+                    pygame.time.wait(5)
+            assert svc.cache_size() <= 1
+            svc.clear_cache()
+            assert svc.cache_size() == 0
+        finally:
+            settings.GAME_EVAL_CACHE_CAPACITY = old_cap
+    finally:
+        svc.close()
+
+    # Fallback frames are not cached as model values.
+    class NoneEvaluator:
+        evaluator_id = "none-eval"
+        contract_version = 1
+
+        def evaluate(self, state):
+            return None
+
+    none_svc = EvaluationService(evaluator=NoneEvaluator())
+    try:
+        none_snap = make_snap(
+            [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+            snapshot_id=30, epoch=30,
+        )
+        none_svc.start(none_snap)
+        deadline = monotonic() + 5
+        while none_svc.poll() is None:
+            assert monotonic() < deadline
+            pygame.time.wait(5)
+        assert none_svc.poll().evaluator_id == "fallback"
+        assert none_svc.cache_size() == 0
+    finally:
+        none_svc.close()
+
+    # Async cancellation discards late results and enforces epoch tokens.
+    class SlowEvaluator:
+        evaluator_id = "slow-eval"
+        contract_version = 1
+
+        def __init__(self, gate):
+            self.gate = gate
+            self.calls = 0
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def evaluate(self, state):
+            self.calls += 1
+            self.started.set()
+            self.gate.wait(2.0)
+            return 0.1
+
+    gate = threading.Event()
+    slow_eval = SlowEvaluator(gate)
+    slow_svc = EvaluationService(evaluator=slow_eval)
+    try:
+        slow_snap1 = make_snap(
+            [(0, 0, 1), (1, 0, 2), (0, 1, 1)], "x_wins",
+            snapshot_id=40, epoch=40,
+        )
+        slow_token1 = slow_svc.start(slow_snap1)
+        assert slow_token1 is not None
+        assert slow_eval.started.wait(2.0)
+        # Cancel via epoch; late results must be discarded.
+        assert slow_svc.cancel(epoch=slow_snap1.epoch) is True
+        assert slow_svc.poll() is None
+        assert slow_svc.current()["pending"] is False
+        assert slow_svc.cancel(epoch=999) is False
+        gate.set()
+        slow_snap2 = make_snap(
+            [(0, 0, 1), (1, 1, 2), (0, 1, 1)], "x_wins",
+            snapshot_id=41, epoch=41,
+        )
+        slow_token2 = slow_svc.start(slow_snap2)
+        assert slow_token2 != slow_token1
+        deadline = monotonic() + 5
+        while slow_svc.poll() is None:
+            assert monotonic() < deadline
+            pygame.time.wait(5)
+        late = slow_svc.poll()
+        assert late is not None and late.snapshot_id == 41
+    finally:
+        slow_svc.close()
+
+    # --- Evaluation UI, navigation, resign dialogs and button table --------
+    app.flow.new_game()
+    app.step()
+    game = app.screens[ScreenState.GAME]
+    assert ScreenState.EVALUATION in ScreenState
+    assert isinstance(app.screens[ScreenState.EVALUATION], EvaluationScreen)
+    eval_screen = app.screens[ScreenState.EVALUATION]
+    assert eval_screen.__class__.__bases__ == (Screen,)
+    assert app.screens[ScreenState.EVALUATION] is eval_screen
+    assert app.flow.evaluation_service is not game._worker
+    assert app.flow.evaluation_service is not None
+    assert hasattr(app.flow.evaluation_service, "_executor")
+    assert app.flow.evaluation_service._executor is not game._worker
+
+    # Non-terminal evaluation is refused without state changes.
+    assert app.flow.request_evaluation() is False
+    assert app.state == ScreenState.GAME
+    assert app.flow.current_evaluation() is None
+    assert app.dialog is None
+
+    # New game button states (PG §8.2).
+    assert game.undo_button.enabled is False
+    assert game.resign_button.enabled is True
+    assert game.evaluation_button.enabled is False
+    assert game.resign_button.text == "Đầu hàng"
+    assert game.evaluation_button.text == "Đánh giá"
+    assert game.resign_button.unicode and game.evaluation_button.unicode
+    app.step()
+    assert game.board.rect.size == (540, 540)
+    assert game.resign_button.rect.midleft == (24, 652)
+    assert game.evaluation_button.rect.midright == (1256, 652)
+    assert game.status_label.unicode is True
+
+    # Resign SELF_PLAY at 0 moves: dialog cancel/Esc/confirm paths.
+    assert game.request_resign() is True
+    app.step()
+    assert app.dialog is not None
+    assert app.dialog.title == "X đầu hàng?"
+    assert [b.text for b in app.dialog.buttons] == ["Đầu hàng", "Hủy"]
+    assert all(b.unicode for b in app.dialog.buttons)
+    click(app, dialog_button(app, "Hủy").rect.center)
+    assert app.dialog is None
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.board.moves == []
+    assert app.flow.session.has_content() is False
+    assert game.resign_button.enabled is True
+    assert game.evaluation_button.enabled is False
+    assert game.request_resign() is True
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert app.dialog is None
+    assert game.board.status == Board.STATUS_PLAYING
+    assert game.board.moves == []
+    assert game.request_resign() is True
+    app.step()
+    click(app, dialog_button(app, "Đầu hàng").rect.center)
+    assert app.dialog is None
+    assert game.board.status == Board.STATUS_O_WINS
+    assert game.board.end_reason == Board.END_REASON_RESIGN
+    assert game.board.resigned_by == "X"
+    assert game.board.win_cells == []
+    assert game.board.last_move is None
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.status_label.text == "O thắng (X đầu hàng)"
+    assert game.undo_button.enabled is False
+    assert game.resign_button.enabled is False
+    assert game.evaluation_button.enabled is True
+    assert game.undo() is False and app.flow.undo() is False
+    assert app.flow.session.is_tmp() is False
+    assert game.board.resign(Board.PLAYER_X) is False
+    # Open evaluation by E key; frames: initial + resign result.
+    press(pygame.K_e)
+    app.step()
+    assert app.state == ScreenState.EVALUATION
+    snap_x = app.flow.current_evaluation()["snapshot"]
+    assert snap_x.mode == "self_play"
+    assert len(snap_x.frames) == 2
+    assert snap_x.frames[0].index == 0
+    assert snap_x.frames[1].result_frame is True
+    assert snap_x.frames[1].resigned_by == "X"
+    assert snap_x.final_result == -100
+    deadline = monotonic() + 5
+    while app.flow.current_evaluation()["result"] is None:
+        assert monotonic() < deadline
+        app.step()
+    view_x = app.flow.current_evaluation()
+    result_x = view_x["result"]
+    assert result_x.complete is True and result_x.s == -65
+    assert result_x.r == -100 and result_x.q == 0
+    assert result_x.e_x + result_x.e_o == 100
+    assert result_x.e_x == 18 and result_x.e_o == 82
+    assert view_x["snapshot"].mode == "self_play"
+    assert eval_screen._outcome_text() == "O thắng — X đầu hàng"
+
+    # Evaluation layout at 1280x720 and Unicode/button state.
+    assert eval_screen.board_rect == pygame.Rect(40, 104, 540, 540)
+    assert eval_screen.back_button.rect == pygame.Rect(1076, 24, 180, 48)
+    assert eval_screen.summary_rect == pygame.Rect(612, 104, 640, 116)
+    assert eval_screen.current_rect == pygame.Rect(612, 232, 640, 116)
+    assert eval_screen.timeline_rect == pygame.Rect(612, 360, 640, 200)
+    assert eval_screen.legend_rect == pygame.Rect(612, 572, 640, 128)
+    for index, button in enumerate(eval_screen.control_buttons):
+        assert button.rect.size == (100, 40)
+        assert button.rect.topleft == (40 + index * 108, 660)
+        assert button.unicode is True
+    assert eval_screen.back_button.unicode is True
+    assert eval_screen.play_button.text in ("Tự phát", "Tạm dừng")
+    assert eval_screen.first_button.enabled is True
+    assert eval_screen.prev_button.enabled is True
+    assert eval_screen.next_button.enabled is False
+    assert eval_screen.last_button.enabled is False
+    assert eval_screen.play_button.enabled is True
+    eval_screen.render(app.screen)
+
+    # Navigation keys/buttons, timeline click, autoplay and read-only state.
+    frame_total = len(snap_x.frames)
+    assert eval_screen.frame_index == frame_total - 1
+    eval_screen.go_first()
+    assert eval_screen.frame_index == 0
+    assert eval_screen.first_button.enabled is False
+    assert eval_screen.next_button.enabled is True
+    press(pygame.K_RIGHT)
+    app.step()
+    assert eval_screen.frame_index == 1
+    press(pygame.K_END)
+    app.step()
+    assert eval_screen.frame_index == frame_total - 1
+    press(pygame.K_LEFT)
+    app.step()
+    assert eval_screen.frame_index == frame_total - 2
+    press(pygame.K_HOME)
+    app.step()
+    assert eval_screen.frame_index == 0
+    # Timeline click formula (clamped inside the timeline panel).
+    timeline_y = eval_screen.track_y
+    for x_pos, expected in (
+        (eval_screen.track_left, 0),
+        (eval_screen.track_right, frame_total - 1),
+        (eval_screen.timeline_rect.left, 0),
+        (eval_screen.timeline_rect.right - 1, frame_total - 1),
+    ):
+        pygame.event.post(pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(x_pos, timeline_y)
+        ))
+        app.step()
+        assert eval_screen.frame_index == expected
+    # Board click starts an editable self-play branch without mutating the live board.
+    live_before = (list(game.board.moves), [r[:] for r in game.board.grid], game.board.status)
+    num_cols_before = app.flow.session.board.to_state()
+    click(app, eval_screen.board_rect.center)
+    assert app.state == ScreenState.EVALUATION
+    assert (list(game.board.moves), [r[:] for r in game.board.grid], game.board.status) == live_before
+    assert app.flow.session.board.to_state() == num_cols_before
+    assert eval_screen.review_edited is True
+    edit_frame = eval_screen._current_frame()
+    assert edit_frame.grid[7][7] == 1
+    assert edit_frame.position_score is not None
+    assert eval_screen.next_button.enabled is False
+    assert eval_screen.last_button.enabled is False
+    assert eval_screen.play_button.enabled is False
+    assert eval_screen.back_button.enabled is True
+    assert eval_screen.best_move is not None and eval_screen.reply_move is not None
+    assert eval_screen.best_move != (7, 7)
+    assert eval_screen.reply_move != eval_screen.best_move
+    assert settings.GAME_EVAL_SUGGESTION_COLOR != settings.GAME_EVAL_LAST_MOVE_COLOR
+    assert settings.GAME_EVAL_REPLY_COLOR != settings.GAME_EVAL_LAST_MOVE_COLOR
+    # Manual turns alternate X/O; occupied clicks are ignored; Next remains disabled.
+    assert eval_screen.place_review_move(0, 0) is True
+    edit_frame2 = eval_screen._current_frame()
+    assert edit_frame2.grid[7][7] == 1 and edit_frame2.grid[0][0] == 2
+    assert edit_frame2.move_number == 2
+    assert eval_screen.place_review_move(7, 7) is False
+    assert eval_screen.next_button.enabled is False
+    eval_screen.render(app.screen)
+    # Reset branch for the remaining replay/navigation tests.
+    eval_screen.go_first()
+    assert eval_screen.review_edited is False
+    assert eval_screen.frame_index == 0
+    assert eval_screen.next_button.enabled is True
+    # Autoplay: toggle at end resets to 0, tick advances, manual nav pauses.
+    eval_screen.go_last()
+    eval_screen.toggle_autoplay()
+    assert eval_screen.autoplay is True
+    assert eval_screen.frame_index == 0
+    assert eval_screen.play_button.text == "Tạm dừng"
+    eval_screen._autoplay_next = 0
+    app.step()
+    assert eval_screen.frame_index == 1
+    eval_screen.go_first()
+    assert eval_screen.autoplay is False
+    assert eval_screen.play_button.text == "Tự phát"
+    # Ctrl+S/Ctrl+Z are blocked while in EVALUATION.
+    press(pygame.K_s, mod=pygame.KMOD_CTRL)
+    app.step()
+    assert app.state == ScreenState.EVALUATION and app.dialog is None
+    press(pygame.K_z, mod=pygame.KMOD_CTRL)
+    app.step()
+    assert app.state == ScreenState.EVALUATION
+    # F11 works in Evaluation without changing the game.
+    fullscreen_before = settings.FULLSCREEN
+    press(pygame.K_F11)
+    app.step()
+    assert settings.FULLSCREEN != fullscreen_before
+    assert app.state == ScreenState.EVALUATION
+    press(pygame.K_F11)
+    app.step()
+    assert settings.FULLSCREEN == fullscreen_before
+    # QUIT routes through leave guard; Cancel keeps EVALUATION.
+    pygame.event.post(pygame.event.Event(pygame.QUIT))
+    app.step()
+    assert app.dialog is not None and app.dialog.title == "Do you want to quit?"
+    click(app, dialog_button(app, "No").rect.center)
+    assert app.state == ScreenState.EVALUATION
+    assert app.dialog is None
+    # Back button returns to GAME unchanged and clears current evaluation.
+    click(app, eval_screen.back_button.rect.center)
+    assert app.state == ScreenState.GAME
+    assert app.flow.current_evaluation() is None
+    assert game.board.status == Board.STATUS_O_WINS
+    assert game.status_label.text == "O thắng (X đầu hàng)"
+    assert game.undo_button.enabled is False
+    assert game.resign_button.enabled is False
+    assert game.evaluation_button.enabled is True
+    # Reopen: new epoch/snapshot id, single pre-created screen object.
+    old_epoch = snap_x.epoch
+    press(pygame.K_e)
+    app.step()
+    assert app.state == ScreenState.EVALUATION
+    assert app.screens[ScreenState.EVALUATION] is eval_screen
+    snap_x2 = app.flow.current_evaluation()["snapshot"]
+    assert snap_x2.epoch > old_epoch and snap_x2.snapshot_id > snap_x.snapshot_id
+    press(pygame.K_ESCAPE)
+    app.step()
+    assert app.state == ScreenState.GAME
+    assert app.flow.current_evaluation() is None
+
+    # SELF_PLAY O resign after one X move; undo locked; E frames include result.
+    app.flow.new_game()
+    app.step()
+    assert game.board.place(7, 7) is True
+    app.step()
+    assert game.board.current_player == Board.PLAYER_O
+    assert game.resign_allowed() is True
+    assert game.request_resign() is True
+    app.step()
+    assert app.dialog.title == "O đầu hàng?"
+    click(app, dialog_button(app, "Đầu hàng").rect.center)
+    assert game.board.status == Board.STATUS_X_WINS
+    assert game.board.resigned_by == "O"
+    assert game.status_label.text == "X thắng (O đầu hàng)"
+    assert game.board.last_move == (7, 7)
+    assert game.undo_button.enabled is False
+    assert app.flow.request_evaluation() is True
+    app.step()
+    assert eval_screen._outcome_text() == "X thắng — O đầu hàng"
+    deadline = monotonic() + 5
+    while app.flow.current_evaluation()["result"] is None:
+        assert monotonic() < deadline
+        app.step()
+    result_o = app.flow.current_evaluation()["result"]
+    assert result_o.r == 100 and result_o.result_frame.resigned_by == "O"
+    assert len(result_o.frames) == 3  # positions 0..1 + result frame at 2
+    assert result_o.result_frame.index == 2
+    # Q only uses moves 1..N; result frame is not a move.
+    assert result_o.frames[2].result_frame is True
+    eval_screen.close()
+    assert app.state == ScreenState.GAME
+
+    # COMPUTER resign and AI never resigns / disabled on AI turn.
+    start_new_game(app, 0, mode=PlayMode.COMPUTER)
+    app.step()
+    assert app.flow.session.mode == PlayMode.COMPUTER
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.resign_button.enabled is True
+    click(app, cell_pos(game.board, 7, 7))
+    assert game.board.current_player == Board.PLAYER_O
+    assert game.resign_button.enabled is False
+    assert game.request_resign() is False
+    assert app.dialog is None
+    wait_for_opponent(app, game.board)
+    assert game.board.current_player == Board.PLAYER_X
+    assert game.resign_button.enabled is True
+    assert game.board.resign(Board.PLAYER_O) is False  # not O's turn / AI never
+    assert game.request_resign() is True
+    app.step()
+    assert app.dialog.title == "Bạn chắc chắn muốn đầu hàng?"
+    click(app, dialog_button(app, "Đầu hàng").rect.center)
+    assert game.board.status == Board.STATUS_O_WINS
+    assert game.board.end_reason == Board.END_REASON_RESIGN
+    assert game.board.resigned_by == "X"
+    assert game.status_label.text == "Bạn đã đầu hàng — AI thắng"
+    assert game.undo_button.enabled is False
+    assert game.resign_button.enabled is False
+    assert game.evaluation_button.enabled is True
+    assert app.flow.request_evaluation() is True
+    app.step()
+    assert eval_screen._outcome_text() == "AI (O) thắng — Bạn (X) đầu hàng"
+    assert eval_screen._player_labels() == ("Bạn (X)", "AI (O)")
+    deadline = monotonic() + 5
+    while app.flow.current_evaluation()["result"] is None:
+        assert monotonic() < deadline
+        app.step()
+    assert app.flow.current_evaluation()["result"].r == -100
+    eval_screen.close()
+    assert app.state == ScreenState.GAME
+
+    # Pre-terminal Undo still works and cancels pending inference/requests.
+    game.flow.new_game(mode=PlayMode.COMPUTER)
+    app.step()
+    click(app, cell_pos(game.board, 3, 3))
+    history_before = game._history_id
+    click(app, game.undo_button.rect.center)
+    assert game._history_id is not history_before
+    assert game.board.moves == []
+    assert game.board.current_player == Board.PLAYER_X
+    for _ in range(4):
+        app.step()
+        assert game.board.moves == []
+
+    # Story isolation: no Resign/Evaluation buttons and no .undo() on StoryBattle.
+    story_screen = app.screens[ScreenState.STORY_GAME]
+    assert not hasattr(story_screen, "resign_button")
+    assert not hasattr(story_screen, "evaluation_button")
+    assert not hasattr(StoryBattle, "undo")
+
+    # StoryAdvisor deterministic safety layer (legal, lethal, block, dark_lock).
+    sb = make_story_battle("tra_sua")
+    sb.current_player = O
+    sb.board.current_player = O
+    set_stones(sb, [(7, 3), (7, 4), (7, 5), (7, 6)], O)
+    give_items(sb, O, ["dark_lock", "shield", "cookie"])
+    advisor = StoryAdvisor()
+    own_lethal = advisor.safety_action(sb, O)
+    assert own_lethal is not None
+    assert own_lethal["move"] in ((7, 2), (7, 7))
+    assert own_lethal["item_slot"] is None
+    sb2 = make_story_battle("tra_sua")
+    sb2.current_player = O
+    sb2.board.current_player = O
+    set_stones(sb2, [(7, 3), (7, 4), (7, 5), (7, 6)], X)
+    block_action = advisor.safety_action(sb2, O)
+    assert block_action is not None
+    assert block_action["move"] in ((7, 2), (7, 7))
+    sb3 = make_story_battle("tra_sua")
+    sb3.current_player = O
+    sb3.board.current_player = O
+    set_stones(sb3, [(7, 3), (7, 4), (7, 5), (7, 6)], X)
+    set_stones(sb3, [(2, 2), (2, 3), (2, 4), (2, 5)], X)
+    give_items(sb3, O, ["dark_lock"])
+    dark_action = advisor.safety_action(sb3, O)
+    assert dark_action is not None
+    assert dark_action["item_slot"] == 0
+    assert sb3.can_use_item(O, 0)
+    assert advisor.safety_action(sb3, O) == dark_action
+    sb4 = make_story_battle("tra_sua")
+    sb4.current_player = O
+    sb4.board.current_player = O
+    sb4.hp[O] = 20
+    sb4.max_hp[O] = 100
+    give_items(sb4, O, ["cookie"])
+    heal_action = advisor.safety_action(sb4, O)
+    assert heal_action is not None and heal_action["item_slot"] == 0
+    assert sb4.can_use_item(O, heal_action["item_slot"])
+
     # --- Mỗi luật dùng riêng checkpoint: normal -> caro_model, vietnam -> vncaromodel. ---
     import torch
     from modelPlayer import ModelPlayer
@@ -2150,6 +3067,7 @@ def main():
     assert vn_board.grid[7][7] == Board.PLAYER_X and vn_board.grid[move[0]][move[1]] == Board.EMPTY
 
     game.close()
+    app.flow.close()
     pygame.quit()
     print("smoke_test: all checks passed")
 

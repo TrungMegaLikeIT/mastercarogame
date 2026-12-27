@@ -673,6 +673,7 @@ def hybrid(net, position):
 
 class ModelPlayer:
     MODES = ("hybrid", "cnn")
+    returns_fixed_x = True
 
     def __init__(
         self,
@@ -769,3 +770,31 @@ class ModelPlayer:
             position = self._sync_position(board, cells, player)
             action, self.search_meta = hybrid(self.net, position)
         return divmod(action, self.board_size)
+
+    @torch.inference_mode()
+    def evaluate_position(self, state):
+        """Return raw fixed-X value estimate v in [-1, 1] for a classic state.
+
+        Backend network outputs are from the side-to-move perspective; this
+        adapter flips the sign to X's fixed point of view exactly once.  No
+        clamping or rounding happens here (gameEvaluation owns that).
+        """
+        rows = int(getattr(state, "rows", self.board_size))
+        cols = int(getattr(state, "cols", self.board_size))
+        if rows != self.board_size or cols != self.board_size:
+            raise ValueError("The Caro board size must match the model checkpoint")
+        rule_key = getattr(state, "rule_key", None)
+        if rule_key is not None and rule_key != self.rule_key:
+            raise ValueError("The Caro board rules must match the model checkpoint")
+        grid = getattr(state, "grid", None)
+        if grid is None or len(grid) != rows or any(len(row) != cols for row in grid):
+            raise ValueError("Invalid position grid")
+        cells = np.asarray(grid, dtype=np.int8).flatten()
+        cells[cells == Board.PLAYER_O] = -1
+        current = getattr(state, "current_player", "X")
+        current_str = "X" if current in ("X", "x", 1) else "O"
+        player = 1 if current_str == "X" else -1
+        inputs = torch.as_tensor(encode(cells, player)[None], dtype=torch.float32)
+        _, values = self.net(inputs)
+        side_value = float(values[0])
+        return side_value if current_str == "X" else -side_value

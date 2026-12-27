@@ -157,6 +157,8 @@ class Button(pygame.sprite.Sprite):
         self.enabled = enabled
         if not enabled:
             self.image = self._dim(self._render_frame(0.0, 0.0))
+        else:
+            self.image = self._render_frame(self._hover_t, pygame.time.get_ticks() * 0.001)
 
     def handle_event(self, event):
         if (

@@ -265,6 +265,227 @@ def item_action_mask(battle, player=None):
     return mask
 
 
+def _would_make_line(grid, row, col, player, rule, win_length):
+    rows = len(grid)
+    cols = len(grid[0]) if rows else 0
+    for step_row, step_col in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        count = 1
+        ends = []
+        for sign in (1, -1):
+            r = row + step_row * sign
+            c = col + step_col * sign
+            while (
+                0 <= r < rows
+                and 0 <= c < cols
+                and grid[r][c] == player
+            ):
+                count += 1
+                r += step_row * sign
+                c += step_col * sign
+            ends.append((r, c))
+        if count < win_length:
+            continue
+        start_r, start_c = ends[0]
+        end_r, end_c = ends[1]
+        open_start = (
+            0 <= start_r < rows
+            and 0 <= start_c < cols
+            and grid[start_r][start_c] == Board.EMPTY
+        )
+        open_end = (
+            0 <= end_r < rows
+            and 0 <= end_c < cols
+            and grid[end_r][end_c] == Board.EMPTY
+        )
+        if rule.accepts(count, open_start, open_end, win_length):
+            return True
+    return False
+
+
+class StoryAdvisor:
+    """Deterministic legal safety layer for Story turns (no torch, no RNG).
+
+    It only reports an action when it can prove an immediate lethal move,
+    an immediate defensive block, or a clearly useful heal/defensive item.
+    Otherwise ``safety_action`` returns ``None`` so the legacy model choice
+    remains in control.  It always considers ``dark_lock`` legally even
+    though the v1 model head has no logit for it.
+    """
+
+    DEFENSIVE_ITEMS = ("dark_lock", "lock", "shield", "holy_water")
+    HEAL_ITEMS = ("cookie", "apple", "ice_cream")
+
+    @staticmethod
+    def legal_item_slots(battle, player):
+        slots = battle.items.get(player, ())
+        legal = []
+        for slot in range(len(slots)):
+            if battle.can_use_item(player, slot):
+                legal.append((slot, slots[slot]))
+        return legal
+
+    @staticmethod
+    def _find_item(battle, player, keys):
+        slots = battle.items.get(player, ())
+        for key in keys:
+            for slot in range(len(slots)):
+                if slots[slot] == key and battle.can_use_item(player, slot):
+                    return slot
+        return None
+
+    @staticmethod
+    def winning_cells(battle, player):
+        grid = battle.board.grid
+        rows = len(grid)
+        cols = len(grid[0]) if rows else 0
+        rule = battle.board.rule
+        win_length = getattr(battle.board, "win_length", settings.WIN_LENGTH)
+        wins = []
+        for row in range(rows):
+            for col in range(cols):
+                if grid[row][col] != Board.EMPTY:
+                    continue
+                if _would_make_line(grid, row, col, player, rule, win_length):
+                    wins.append((row, col))
+        return wins
+
+    @staticmethod
+    def default_move(battle, player):
+        if battle.move_locked(player):
+            return None
+        grid = battle.board.grid
+        rows = len(grid)
+        cols = len(grid[0]) if rows else 0
+        if not rows or not cols:
+            return None
+        center = (rows // 2, cols // 2)
+        if grid[center[0]][center[1]] == Board.EMPTY:
+            return center
+        best_score = -1
+        best_move = None
+        for row in range(rows):
+            for col in range(cols):
+                if grid[row][col] != Board.EMPTY:
+                    continue
+                score = 0
+                for near_row in range(max(0, row - 1), min(rows, row + 2)):
+                    for near_col in range(max(0, col - 1), min(cols, col + 2)):
+                        if grid[near_row][near_col] != Board.EMPTY:
+                            score += 1
+                if score > best_score:
+                    best_score = score
+                    best_move = (row, col)
+        return best_move
+
+    @classmethod
+    def _action(cls, battle, player, item_slot=None, move=None):
+        if item_slot is not None and not battle.can_use_item(player, item_slot):
+            item_slot = None
+        if battle.move_locked(player):
+            move = None
+            end_turn = bool(battle.can_end_turn())
+            return {"item_slot": item_slot, "move": None, "end_turn": end_turn}
+        grid = battle.board.grid
+        if (
+            not isinstance(move, (tuple, list))
+            or len(move) != 2
+            or not (0 <= move[0] < len(grid) and 0 <= move[1] < len(grid[0]))
+            or grid[move[0]][move[1]] != Board.EMPTY
+        ):
+            move = cls.default_move(battle, player)
+        end_turn = False
+        if move is None and battle.can_end_turn():
+            end_turn = True
+        return {
+            "item_slot": item_slot,
+            "move": move,
+            "end_turn": end_turn,
+        }
+
+    def safety_action(self, battle, player=None):
+        player = battle.current_player if player is None else player
+        if battle.is_over or player != battle.current_player:
+            return None
+        opponent = StoryBattle.other(player)
+        if player not in (battle.PLAYER, battle.ENEMY):
+            return None
+        slots = battle.items.get(player, ())
+        move_locked = battle.move_locked(player)
+
+        # 1) Immediate lethal board move.
+        if not move_locked:
+            own_wins = self.winning_cells(battle, player)
+            if own_wins:
+                return self._action(battle, player, None, own_wins[0])
+
+        # 2) Immediate lethal item (Calculus test damages both sides).
+        calculus_slot = self._find_item(battle, player, ("calculus_test",))
+        if calculus_slot is not None:
+            damage = int(settings.STORY_CALCULUS_DAMAGE)
+            enemy_hp = battle.hp.get(opponent, 0)
+            own_hp = battle.hp.get(player, 0)
+            enemy_revives = bool(
+                battle.stage.get("revive_hp") and not getattr(battle, "revived", False)
+            )
+            survives = (
+                own_hp > damage
+                or bool(battle.stage.get("cannot_lose"))
+                or "cheat_sheet" in slots
+            )
+            if enemy_hp <= damage and survives and not enemy_revives:
+                return self._action(
+                    battle, player, calculus_slot, self.default_move(battle, player)
+                )
+
+        # 3) Immediate threat: prevent the opponent's next turn or block their
+        # winning cell.  Defensive items are checked first so Dark lock/Lock/
+        # Shield are actually used when present (including dark_lock, which
+        # the v1 model head cannot select).
+        enemy_wins = self.winning_cells(battle, opponent)
+        if enemy_wins:
+            defensive = self._find_item(battle, player, self.DEFENSIVE_ITEMS)
+            if defensive is not None:
+                return self._action(
+                    battle, player, defensive, self.default_move(battle, player)
+                )
+            if not move_locked:
+                return self._action(battle, player, None, enemy_wins[0])
+
+        # 4) Low HP: heal or raise a defensive item when a hit could be lethal.
+        hp = battle.hp.get(player, 0)
+        max_hp = battle.max_hp.get(player, 0)
+        enemy_damage = (
+            battle.base_damage.get(opponent, 10) + battle.combo.get(opponent, 0)
+        )
+        if hp < max_hp and (
+            hp <= max_hp * 0.7 or hp <= enemy_damage
+        ):
+            heal_slot = self._find_item(battle, player, self.HEAL_ITEMS)
+            if heal_slot is not None:
+                return self._action(
+                    battle, player, heal_slot, self.default_move(battle, player)
+                )
+            if hp <= enemy_damage:
+                defensive = self._find_item(
+                    battle, player, ("shield", "holy_water", "dark_lock", "lock")
+                )
+                if defensive is not None:
+                    return self._action(
+                        battle, player, defensive, self.default_move(battle, player)
+                    )
+        return None
+
+    def choose_turn_action(self, battle, player=None):
+        player = battle.current_player if player is None else player
+        action = {"item_slot": None, "move": None, "end_turn": False}
+        if battle.is_over or player != battle.current_player:
+            return action
+        safe = self.safety_action(battle, player)
+        if safe is not None:
+            return safe
+        return self._action(battle, player)
+
+
 class StoryModelPlayer:
     """Runs the supplied Story Mode item checkpoint on a ``StoryBattle``."""
 
@@ -322,6 +543,11 @@ class StoryModelPlayer:
         action = {"item_slot": None, "move": None, "end_turn": False}
         if battle.is_over or player != battle.current_player:
             return action
+
+        if getattr(settings, "STORY_AI_ADVISOR_ENABLED", True):
+            safe = StoryAdvisor().safety_action(battle, player)
+            if safe is not None:
+                return safe
 
         board_logits, item_logits, _value = self.predict(battle, player)
         board_mask = board_action_mask(battle, player)

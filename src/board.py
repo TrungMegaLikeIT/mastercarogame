@@ -1,8 +1,13 @@
+import logging
+
 import pygame
 
 import assets
 import settings
 from gameRule import DEFAULT_RULE, rule_by_key
+
+
+logger = logging.getLogger(__name__)
 
 
 class Board(pygame.sprite.Sprite):
@@ -17,11 +22,17 @@ class Board(pygame.sprite.Sprite):
     STATUS_O_WINS = "o_wins"
     STATUS_DRAW = "draw"
 
+    END_REASON_LINE = "line"
+    END_REASON_FULL = "full"
+    END_REASON_RESIGN = "resign"
+    END_REASON_NONE = None
+
     def __init__(self, on_move=None):
         super().__init__()
         self.rows = settings.BOARD_ROWS
         self.cols = settings.BOARD_COLS
         self.cell_size = settings.BOARD_CELL_SIZE
+        self.win_length = settings.WIN_LENGTH
         self.on_move = on_move
         self.rule = DEFAULT_RULE
         self.clear_lines = False
@@ -30,6 +41,9 @@ class Board(pygame.sprite.Sprite):
         self.moves = []
         self.current_player = self.PLAYER_X
         self.status = self.STATUS_PLAYING
+        self.end_reason = None
+        self.resigned_by = None
+        self.board_version = 0
         self.last_move = None
         self.win_cells = []
         self._base_image = self._create_grid()
@@ -130,10 +144,14 @@ class Board(pygame.sprite.Sprite):
         return self.status != self.STATUS_PLAYING
 
     def reset(self):
+        self.win_length = settings.WIN_LENGTH
         self.grid = [[self.EMPTY] * self.cols for _ in range(self.rows)]
         self.moves = []
         self.current_player = self.PLAYER_X
         self.status = self.STATUS_PLAYING
+        self.end_reason = None
+        self.resigned_by = None
+        self.board_version += 1
         self.last_move = None
         self.win_cells = []
         self.last_line = []
@@ -158,12 +176,17 @@ class Board(pygame.sprite.Sprite):
             self.win_cells = []
             self.last_line = []
             self._place_anim = 0.0
+            self.board_version += 1
             self._redraw()
         return removed
 
     def undo(self):
-        """Lùi nước gần nhất, trả lượt cho người vừa đi và xóa trạng thái thắng/hòa."""
-        if not self.moves:
+        """Lùi nước gần nhất khi ván chưa kết thúc.
+
+        Khi đã có người thắng/hòa hoặc đầu hàng, Undo bị khóa hoàn toàn:
+        trả ``None`` và không thay đổi bất kỳ trạng thái nào.
+        """
+        if self.is_over or not self.moves:
             return None
         row, col, player = self.moves.pop()
         self.grid[row][col] = self.EMPTY
@@ -172,10 +195,49 @@ class Board(pygame.sprite.Sprite):
             (self.moves[-1][0], self.moves[-1][1]) if self.moves else None
         )
         self.status = self.STATUS_PLAYING
+        self.end_reason = None
+        self.resigned_by = None
         self.win_cells = []
         self._place_anim = 0.0
+        self.board_version += 1
         self._redraw()
         return (row, col, player)
+
+    def resign(self, loser=None):
+        """Kết thúc ván bằng đầu hàng; bên còn lại thắng.
+
+        Chỉ bên đang tới lượt được đầu hàng. Trạng thái ``status`` vẫn dùng
+        các giá trị cũ để tương thích save/win UI; lý do lưu riêng trong
+        ``end_reason = "resign"`` và ``resigned_by = "X" | "O"``.
+        """
+        if self.is_over:
+            return False
+        if loser is None:
+            return False
+        if isinstance(loser, bool):
+            return False
+        elif isinstance(loser, int):
+            player = loser
+        elif isinstance(loser, str) and loser.upper() in ("X", "O"):
+            player = self.PLAYER_X if loser.upper() == "X" else self.PLAYER_O
+        else:
+            return False
+        if player not in (self.PLAYER_X, self.PLAYER_O):
+            return False
+        if player != self.current_player:
+            return False
+        winner = self._other(player)
+        self.status = (
+            self.STATUS_X_WINS if winner == self.PLAYER_X else self.STATUS_O_WINS
+        )
+        self.end_reason = self.END_REASON_RESIGN
+        self.resigned_by = "X" if player == self.PLAYER_X else "O"
+        self.win_cells = []
+        self.last_line = []
+        self._place_anim = 0.0
+        self.board_version += 1
+        self._redraw()
+        return True
 
     def cell_at(self, pos):
         rect = self.rect
@@ -197,6 +259,7 @@ class Board(pygame.sprite.Sprite):
         self.moves.append((row, col, player))
         self.last_move = (row, col)
         self._place_anim = 1.0
+        self.board_version += 1
         if self.clear_lines:
             # Story Mode: report the completed run instead of ending the game.
             self.last_line = self._win_run(row, col, player)
@@ -204,6 +267,8 @@ class Board(pygame.sprite.Sprite):
             self.status = self.STATUS_PLAYING
             self.current_player = self._other(player)
         else:
+            self.end_reason = None
+            self.resigned_by = None
             self._update_status(row, col, player)
             if not self.is_over:
                 self.current_player = self._other(player)
@@ -223,14 +288,20 @@ class Board(pygame.sprite.Sprite):
         run = self._win_run(row, col, player)
         if run:
             self.win_cells = run
+            self.end_reason = self.END_REASON_LINE
+            self.resigned_by = None
             self.status = (
                 self.STATUS_X_WINS if player == self.PLAYER_X else self.STATUS_O_WINS
             )
             return
         if all(cell != self.EMPTY for line in self.grid for cell in line):
+            self.end_reason = self.END_REASON_FULL
+            self.resigned_by = None
             self.status = self.STATUS_DRAW
 
     def _win_run(self, row, col, player):
+        if not self._inside(row, col) or self.grid[row][col] != player:
+            return []
         for step_row, step_col in ((0, 1), (1, 0), (1, 1), (1, -1)):
             cells = [(row, col)]
             # ends[1] = ô ngay sau dãy, ends[-1] = ô ngay trước dãy.
@@ -246,12 +317,12 @@ class Board(pygame.sprite.Sprite):
                     next_row += step_row * sign
                     next_col += step_col * sign
                 ends[sign] = (next_row, next_col)
-            if len(cells) < settings.WIN_LENGTH:
+            if len(cells) < self.win_length:
                 continue
             open_start = self._is_open(*ends[-1])
             open_end = self._is_open(*ends[1])
             if self.rule.accepts(
-                len(cells), open_start, open_end, settings.WIN_LENGTH
+                len(cells), open_start, open_end, self.win_length
             ):
                 return sorted(cells)
         return []
@@ -264,30 +335,232 @@ class Board(pygame.sprite.Sprite):
         return {
             "rows": self.rows,
             "cols": self.cols,
-            "win_length": settings.WIN_LENGTH,
+            "win_length": self.win_length,
             "rule": self.rule.key,
             "moves": [list(move) for move in self.moves],
             "current_player": self.current_player,
             "status": self.status,
+            "end_reason": self.end_reason,
+            "resigned_by": self.resigned_by,
         }
+
+    @staticmethod
+    def _parse_player(value):
+        if isinstance(value, bool):
+            return None
+        if value in (1, 2):
+            return int(value)
+        if isinstance(value, str) and value in ("X", "O"):
+            return Board.PLAYER_X if value == "X" else Board.PLAYER_O
+        return None
 
     def load_state(self, state):
         self.reset()
-        self.set_rule(rule_by_key(state.get("rule", "")))
-        for row, col, player in state.get("moves", []):
+        self.clear_lines = False
+        if not isinstance(state, dict):
+            logger.warning("Invalid saved board state; using empty board")
+            self.set_rule(DEFAULT_RULE)
+            self.win_length = settings.WIN_LENGTH
+            self.status = self.STATUS_PLAYING
+            self.current_player = self.PLAYER_X
+            self.end_reason = None
+            self.resigned_by = None
+            self.last_move = None
+            self.win_cells = []
+            self._redraw()
+            return
+
+        rule_raw = state.get("rule", "")
+        self.set_rule(rule_by_key(rule_raw if isinstance(rule_raw, str) else ""))
+
+        raw_win_length = state.get("win_length", settings.WIN_LENGTH)
+        if (
+            isinstance(raw_win_length, bool)
+            or not isinstance(raw_win_length, int)
+            or raw_win_length <= 0
+        ):
+            logger.warning(
+                "Invalid saved win_length %r; using default", raw_win_length
+            )
+            self.win_length = settings.WIN_LENGTH
+        else:
+            self.win_length = raw_win_length
+
+        raw_moves = state.get("moves", [])
+        if not isinstance(raw_moves, (list, tuple)):
+            logger.warning("Invalid saved moves list; ignoring moves")
+            raw_moves = []
+        for entry in raw_moves:
+            if not isinstance(entry, (list, tuple)) or len(entry) != 3:
+                logger.warning("Skipping malformed saved move entry")
+                continue
+            row, col, player = entry
+            if (
+                isinstance(row, bool)
+                or isinstance(col, bool)
+                or isinstance(player, bool)
+                or not isinstance(row, int)
+                or not isinstance(col, int)
+                or not isinstance(player, int)
+            ):
+                logger.warning("Skipping saved move with invalid types")
+                continue
+            if player not in (self.PLAYER_X, self.PLAYER_O):
+                logger.warning("Skipping saved move with invalid player")
+                continue
             if not self._inside(row, col) or self.grid[row][col] != self.EMPTY:
+                logger.warning("Skipping saved move outside board or occupied")
                 continue
             self.grid[row][col] = player
             self.moves.append((row, col, player))
-        self.current_player = state.get("current_player", self.PLAYER_X)
-        self.status = state.get("status", self.STATUS_PLAYING)
+
+        derived_current = (
+            self.PLAYER_X if len(self.moves) % 2 == 0 else self.PLAYER_O
+        )
+        saved_current = self._parse_player(state.get("current_player"))
+        if state.get("current_player") is None and "current_player" not in state:
+            current_player = derived_current
+        elif saved_current is None:
+            logger.warning("Invalid saved current_player; deriving from moves")
+            current_player = derived_current
+        else:
+            current_player = saved_current
+
+        raw_status = state.get("status", self.STATUS_PLAYING)
+        valid_statuses = (
+            self.STATUS_PLAYING,
+            self.STATUS_X_WINS,
+            self.STATUS_O_WINS,
+            self.STATUS_DRAW,
+        )
+        unknown_status = raw_status not in valid_statuses
+        if unknown_status:
+            logger.warning(
+                "Unknown saved status %r; normalizing to playing", raw_status
+            )
+            status = self.STATUS_PLAYING
+        else:
+            status = raw_status
+
+        raw_reason = state.get("end_reason")
+        if raw_reason is not None and raw_reason not in (
+            self.END_REASON_LINE,
+            self.END_REASON_FULL,
+            self.END_REASON_RESIGN,
+        ):
+            logger.warning("Invalid saved end_reason %r; ignoring", raw_reason)
+        raw_resigned_by = state.get("resigned_by")
+        if raw_resigned_by is not None and raw_resigned_by not in ("X", "O"):
+            logger.warning(
+                "Invalid saved resigned_by %r; ignoring", raw_resigned_by
+            )
+
+        end_reason = None
+        resigned_by = None
+        win_cells = []
+        if status == self.STATUS_PLAYING:
+            if raw_reason is not None or raw_resigned_by is not None:
+                logger.warning(
+                    "Ignoring terminal metadata on a playing saved game"
+                )
+            end_reason = None
+            resigned_by = None
+        elif status == self.STATUS_DRAW:
+            if raw_resigned_by is not None or raw_reason == self.END_REASON_RESIGN:
+                logger.warning(
+                    "Invalid resign metadata on a saved draw; normalizing to playing"
+                )
+                status = self.STATUS_PLAYING
+                end_reason = None
+                resigned_by = None
+                win_cells = []
+                current_player = derived_current
+            elif raw_reason not in (None, self.END_REASON_FULL):
+                logger.warning(
+                    "Invalid terminal metadata on a saved draw; normalizing to playing"
+                )
+                status = self.STATUS_PLAYING
+                end_reason = None
+                resigned_by = None
+                win_cells = []
+                current_player = derived_current
+            else:
+                end_reason = self.END_REASON_FULL
+                resigned_by = None
+        else:
+            expected_loser = "O" if status == self.STATUS_X_WINS else "X"
+            valid_resign = (
+                raw_resigned_by in ("X", "O")
+                and raw_resigned_by == expected_loser
+                and raw_reason not in (self.END_REASON_LINE, self.END_REASON_FULL)
+            )
+            if valid_resign:
+                end_reason = self.END_REASON_RESIGN
+                resigned_by = raw_resigned_by
+                win_cells = []
+                if raw_reason != self.END_REASON_RESIGN:
+                    logger.info(
+                        "Normalized saved resign metadata (end_reason added)"
+                    )
+            else:
+                invalid_metadata = (
+                    raw_resigned_by is not None
+                    or raw_reason == self.END_REASON_RESIGN
+                    or raw_reason == self.END_REASON_FULL
+                )
+                if invalid_metadata:
+                    logger.warning(
+                        "Invalid or mismatched terminal metadata in save; validating line"
+                    )
+                    run = []
+                    if self.moves:
+                        last_row, last_col, last_player = self.moves[-1]
+                        winner_int = (
+                            self.PLAYER_X
+                            if status == self.STATUS_X_WINS
+                            else self.PLAYER_O
+                        )
+                        if last_player == winner_int:
+                            run = self._win_run(last_row, last_col, last_player)
+                    if run:
+                        end_reason = self.END_REASON_LINE
+                        resigned_by = None
+                        win_cells = run
+                    else:
+                        logger.warning(
+                            "Terminal state could not be validated; normalizing to playing"
+                        )
+                        status = self.STATUS_PLAYING
+                        end_reason = None
+                        resigned_by = None
+                        win_cells = []
+                        current_player = derived_current
+                else:
+                    end_reason = self.END_REASON_LINE
+                    resigned_by = None
+                    if self.moves:
+                        last_row, last_col, last_player = self.moves[-1]
+                        winner_int = (
+                            self.PLAYER_X
+                            if status == self.STATUS_X_WINS
+                            else self.PLAYER_O
+                        )
+                        if last_player == winner_int:
+                            win_cells = self._win_run(
+                                last_row, last_col, last_player
+                            )
+
+        self.current_player = current_player
+        self.status = status
+        self.end_reason = end_reason
+        self.resigned_by = resigned_by
         self.last_move = (
             (self.moves[-1][0], self.moves[-1][1]) if self.moves else None
         )
-        self.win_cells = []
-        if self.status in (self.STATUS_X_WINS, self.STATUS_O_WINS) and self.last_move:
-            row, col = self.last_move
-            self.win_cells = self._win_run(row, col, self.grid[row][col])
+        self.win_cells = win_cells
+        self.last_line = []
+        self._place_anim = 0.0
+        self._hover = None
         self._redraw()
 
     # -- input -------------------------------------------------------

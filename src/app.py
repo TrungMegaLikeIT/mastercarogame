@@ -7,6 +7,7 @@ from modeScreen import ModeScreen
 from botScreen import BotScreen
 from settingScreen import SettingScreen
 from gameScreen import GameScreen
+from evaluationScreen import EvaluationScreen
 from storyScreen import StoryScreen
 from storySceneScreen import StorySceneScreen
 from storyGameScreen import StoryGameScreen
@@ -16,12 +17,19 @@ from flow import GameFlow
 class App:
     """Owns the window, the main loop, the screens and the modal dialog."""
 
-    def __init__(self, store=None, opponent=None, story_opponent=None):
+    def __init__(
+        self, store=None, opponent=None, story_opponent=None,
+        evaluator=None, evaluation_service=None,
+    ):
         self.screen = self.create_screen()
         self.clock = pygame.time.Clock()
+        self.state = ScreenState.START
         self.flow = GameFlow(
             self.navigate, self.open_dialog, self.close_dialog, self.quit_app,
             store=store,
+            state_getter=lambda: self.state,
+            evaluator=evaluator,
+            evaluation_service=evaluation_service,
         )
         self.screens = {
             ScreenState.START: StartScreen(self.flow),
@@ -34,8 +42,8 @@ class App:
             ScreenState.STORY_GAME: StoryGameScreen(
                 self.flow, opponent=story_opponent
             ),
+            ScreenState.EVALUATION: EvaluationScreen(self.flow),
         }
-        self.state = ScreenState.START
         self.dialog = None
         self.running = True
         self._fade_alpha = 0
@@ -63,9 +71,21 @@ class App:
             self.screens[ScreenState.BOTS].refresh()
         elif target == ScreenState.STORY:
             self.screens[ScreenState.STORY].refresh()
+        elif target == ScreenState.EVALUATION:
+            if self.state != ScreenState.EVALUATION:
+                view = self.flow.current_evaluation()
+                if view is not None and view.get("snapshot") is not None:
+                    self.screens[ScreenState.EVALUATION].show_snapshot(
+                        view["snapshot"],
+                        view.get("service") or self.flow.evaluation_service,
+                    )
         if target != self.state:
             self._fade_alpha = 200
         self.state = target
+        try:
+            self.flow.state = target
+        except Exception:
+            pass
 
     def in_game(self):
         """True when the player is in (or configuring) a game in progress."""
@@ -92,7 +112,7 @@ class App:
         if event.type == pygame.QUIT:
             if self.dialog is not None:
                 self.close_dialog()
-            elif self.in_game():
+            elif self.in_game() or self.state == ScreenState.EVALUATION:
                 self.flow.request_quit()
             else:
                 self.quit_app()
@@ -115,7 +135,9 @@ class App:
                 self.dialog.handle_event(event)
             return
         if event.key == pygame.K_ESCAPE:
-            if self.in_game():
+            if self.state == ScreenState.EVALUATION:
+                self.screens[ScreenState.EVALUATION].close()
+            elif self.in_game():
                 self.flow.request_home()
             elif self.state in (ScreenState.STORY_GAME, ScreenState.STORY_SCENE):
                 self.flow.open_story()
@@ -141,6 +163,13 @@ class App:
             if self.state == ScreenState.GAME:
                 self.flow.undo()
             return
+        if (
+            event.key == pygame.K_e
+            and not event.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
+        ):
+            if self.state == ScreenState.GAME:
+                self.flow.request_evaluation()
+            return
         self.screens[self.state].handle_event(event)
 
     def step(self):
@@ -149,7 +178,8 @@ class App:
             self.handle_event(event)
         current = self.screens[self.state]
         current.layout(self.screen)
-        self.flow.tick()
+        if self.state != ScreenState.EVALUATION:
+            self.flow.tick()
         if self.dialog is not None:
             self.dialog.layout(self.screen)
         current.update()
@@ -190,9 +220,15 @@ class App:
             current.advance_inference()
         self.clock.tick(settings.FPS)
 
+    def close(self):
+        try:
+            self.screens[ScreenState.GAME].close()
+        finally:
+            self.flow.close()
+
     def run(self):
         try:
             while self.running:
                 self.step()
         finally:
-            self.screens[ScreenState.GAME].close()
+            self.close()

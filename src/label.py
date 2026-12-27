@@ -9,6 +9,7 @@ class Label(pygame.sprite.Sprite):
 
     def __init__(self, text="", font_size=None, color=None, unicode=False):
         super().__init__()
+        self.unicode = unicode
         self.font = assets.font(
             font_size or settings.STATUS_FONT_SIZE, unicode=unicode
         )

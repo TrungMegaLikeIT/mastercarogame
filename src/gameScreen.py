@@ -9,8 +9,9 @@ from Button import Button
 from board import Board
 from botDialogue import BotDialogueController, BotPortraitPanel
 from botRoster import default_bot_for_rule
+from dialog import Dialog
 from label import Label
-from states import PlayMode
+from states import PlayMode, ScreenState
 
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class GameScreen(Screen):
         self._char_cache = {}
         self._bot_eval = 0.0
         self.board = Board(on_move=self.after_move)
-        self.status_label = Label()
+        self.status_label = Label(font_size=24, unicode=True)
         self.rule_label = Label("", font_size=settings.RULE_FONT_SIZE, unicode=True)
         self.save_button = Button(
             "Save",
@@ -82,6 +83,28 @@ class GameScreen(Screen):
             color="blue",
             font_size=settings.SMALL_FONT_SIZE,
         )
+        self.resign_button = Button(
+            "Đầu hàng",
+            self.request_resign,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="red",
+            font_size=settings.SMALL_FONT_SIZE,
+            unicode=True,
+        )
+        self.evaluation_button = Button(
+            "Đánh giá",
+            self.request_evaluation,
+            width=settings.SMALL_BUTTON_WIDTH,
+            height=settings.SMALL_BUTTON_HEIGHT,
+            color="blue",
+            font_size=settings.SMALL_FONT_SIZE,
+            unicode=True,
+        )
+        self.eval_button = self.evaluation_button
+        self.evaluate_button = self.evaluation_button
+        self.game_eval_button = self.evaluation_button
+        self.game_evaluation_button = self.evaluation_button
         self.sprites.add(
             self.board,
             self.status_label,
@@ -93,6 +116,8 @@ class GameScreen(Screen):
             self.rematch_button,
             self.home_button,
             self.settings_button,
+            self.resign_button,
+            self.evaluation_button,
         )
         self.after_move(self.board)
 
@@ -107,12 +132,17 @@ class GameScreen(Screen):
 
     def rematch(self):
         """Immediately restart the match with the same rule and active bot."""
+        reset = getattr(self.flow, "reset_evaluation", None)
+        if callable(reset):
+            reset()
         self.cancel_inference()
         self.new_game(self.board.rule, bot=self.active_bot)
 
     def undo(self):
-        """Undo the last move (or the player's move + AI reply) and clear win/draw."""
+        """Undo the last move (or the player's move + AI reply) before terminal."""
         board = self.board
+        if board.is_over:
+            return False
         if not board.moves:
             return False
         session = self.flow.session
@@ -123,11 +153,105 @@ class GameScreen(Screen):
             steps = 1 if len(board.moves) % 2 == 1 else 2
         self.cancel_inference()
         self._failed_turn = None
+        reset = getattr(self.flow, "reset_evaluation", None)
+        if callable(reset):
+            reset()
         for _ in range(min(steps, len(board.moves))):
             if board.undo() is None:
                 break
         self.after_move(board)
         return True
+
+    def resign_allowed(self):
+        board = self.board
+        if not getattr(settings, "RESIGN_ENABLED", True):
+            return False
+        if board.is_over:
+            return False
+        session = self.flow.session
+        mode = session.mode if session is not None else PlayMode.SELF_PLAY
+        if mode == PlayMode.COMPUTER:
+            return board.current_player == Board.PLAYER_X
+        return board.current_player in (Board.PLAYER_X, Board.PLAYER_O)
+
+    def request_resign(self):
+        if not self.resign_allowed():
+            return False
+        if getattr(self.flow, "dialog_active", False):
+            return False
+        session = self.flow.session
+        mode = session.mode if session is not None else PlayMode.SELF_PLAY
+        if mode == PlayMode.COMPUTER:
+            title = "Bạn chắc chắn muốn đầu hàng?"
+        else:
+            player = "X" if self.board.current_player == Board.PLAYER_X else "O"
+            title = f"{player} đầu hàng?"
+        close_dialog = getattr(self.flow, "close_dialog", None)
+        open_dialog = getattr(self.flow, "open_dialog", None)
+        if not callable(open_dialog):
+            return False
+        self.flow.open_dialog(
+            Dialog(
+                title,
+                [
+                    ("Đầu hàng", self._confirm_resign_from_dialog),
+                    ("Hủy", close_dialog if callable(close_dialog) else (lambda: None)),
+                ],
+                unicode=True,
+            )
+        )
+        return True
+
+    def _confirm_resign_from_dialog(self):
+        close_dialog = getattr(self.flow, "close_dialog", None)
+        if callable(close_dialog):
+            close_dialog()
+        confirm = getattr(self.flow, "confirm_resign", None)
+        if callable(confirm):
+            return confirm()
+        return self.resign()
+
+    def resign(self):
+        if not self.resign_allowed():
+            return False
+        self.cancel_inference()
+        self._failed_turn = None
+        if not self.board.resign(self.board.current_player):
+            return False
+        reset = getattr(self.flow, "reset_evaluation", None)
+        if callable(reset):
+            reset()
+        self.after_move(self.board)
+        return True
+
+    def request_evaluation(self):
+        request = getattr(self.flow, "request_evaluation", None)
+        if callable(request):
+            return request()
+        return False
+
+    def prepare_evaluation_state(self):
+        board = self.board
+        if not board.is_over:
+            return None
+        if board.status not in (
+            Board.STATUS_X_WINS,
+            Board.STATUS_O_WINS,
+            Board.STATUS_DRAW,
+        ):
+            return None
+        session = self.flow.session
+        mode = session.mode if session is not None else PlayMode.SELF_PLAY
+        state = board.to_state()
+        state["win_cells"] = [list(cell) for cell in board.win_cells]
+        state["last_move"] = (
+            list(board.last_move) if board.last_move is not None else None
+        )
+        state["mode"] = (
+            mode.value if hasattr(mode, "value") else str(mode)
+        )
+        state["board_version"] = board.board_version
+        return state
 
     def new_game(self, rule=None, bot=None):
         self.board.set_rule(rule)
@@ -141,10 +265,18 @@ class GameScreen(Screen):
         self.board.reset()
         self.after_move(self.board)
 
+    def _sync_action_buttons(self):
+        board = self.board
+        self.undo_button.set_enabled(bool(board.moves) and not board.is_over)
+        self.resign_button.set_enabled(self.resign_allowed())
+        self.evaluation_button.set_enabled(
+            bool(getattr(settings, "GAME_EVAL_ENABLED", True)) and board.is_over
+        )
+
     def after_move(self, board):
         self.status_label.set_text(self._status_text())
         self.rule_label.set_text(board.rule.board_label)
-        self.undo_button.set_enabled(bool(board.moves))
+        self._sync_action_buttons()
         session = self.flow.session
         is_vs_bot = session is not None and session.mode == PlayMode.COMPUTER
         if is_vs_bot:
@@ -270,24 +402,35 @@ class GameScreen(Screen):
         self._inference = self._worker.submit(self._choose_move, snapshot), position
 
     def _status_text(self):
+        board = self.board
         session = self.flow.session
-        if session is not None and session.mode == PlayMode.COMPUTER:
-            if self.board.status == Board.STATUS_X_WINS:
+        is_computer = session is not None and session.mode == PlayMode.COMPUTER
+        if board.end_reason == Board.END_REASON_RESIGN:
+            if is_computer:
+                if board.resigned_by == "X":
+                    return "Bạn đã đầu hàng — AI thắng"
+            else:
+                if board.resigned_by == "X":
+                    return "O thắng (X đầu hàng)"
+                if board.resigned_by == "O":
+                    return "X thắng (O đầu hàng)"
+        if is_computer:
+            if board.status == Board.STATUS_X_WINS:
                 return "You win!"
-            if self.board.status == Board.STATUS_O_WINS:
+            if board.status == Board.STATUS_O_WINS:
                 return "AI wins!"
-            if self.board.is_over:
+            if board.is_over:
                 return "Draw"
-            if self.board.current_player == Board.PLAYER_X:
+            if board.current_player == Board.PLAYER_X:
                 return "Your turn (X)"
             return "AI turn (O)"
-        if self.board.status == Board.STATUS_X_WINS:
+        if board.status == Board.STATUS_X_WINS:
             return "X wins!"
-        if self.board.status == Board.STATUS_O_WINS:
+        if board.status == Board.STATUS_O_WINS:
             return "O wins!"
-        if self.board.status == Board.STATUS_DRAW:
+        if board.status == Board.STATUS_DRAW:
             return "Draw"
-        player = "X" if self.board.current_player == Board.PLAYER_X else "O"
+        player = "X" if board.current_player == Board.PLAYER_X else "O"
         return "Turn: %s" % player
 
     def arrange(self, surface):
@@ -325,6 +468,11 @@ class GameScreen(Screen):
         y = surface.get_height() - settings.BUTTON_MARGIN - settings.BUTTON_HEIGHT // 2
         self.home_button.rect.center = (center_x - offset, y)
         self.settings_button.rect.center = (center_x + offset, y)
+        self.resign_button.rect.midleft = (settings.BUTTON_MARGIN, y)
+        self.evaluation_button.rect.midright = (
+            surface.get_width() - settings.BUTTON_MARGIN,
+            y,
+        )
 
     def _get_bot_bg(self, surface):
         if self.active_bot is None:

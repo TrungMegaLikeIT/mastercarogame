@@ -2,8 +2,15 @@
 from botChooser import BotChooser
 from botRoster import add_custom_bot
 from dialog import Dialog
+from evaluationService import EvaluationService
 from fileListView import FileListView
+from gameEvaluation import (
+    TERMINAL_STATUSES,
+    snapshot_from_state,
+    terminal_info_for,
+)
 from gameRule import DEFAULT_RULE, rule_by_key
+import logging
 from ruleChooser import RuleChooser
 from saveStore import SaveStore, sanitize
 from session import GameSession
@@ -13,10 +20,33 @@ import settings
 import storyProgress
 
 
+logger = logging.getLogger(__name__)
+
+
+class EvaluationView(dict):
+    """Read-only view that supports both mapping and attribute access."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError as exc:  # pragma: no cover - defensive
+            raise AttributeError(name) from exc
+
+
 class GameFlow:
     """Coordinates screens, dialogs and the game session."""
 
-    def __init__(self, navigate, open_dialog, close_dialog, quit_app, store=None):
+    def __init__(
+        self,
+        navigate,
+        open_dialog,
+        close_dialog,
+        quit_app,
+        store=None,
+        state_getter=None,
+        evaluation_service=None,
+        evaluator=None,
+    ):
         self.navigate = navigate
         self.open_dialog = open_dialog
         self.close_dialog = close_dialog
@@ -27,6 +57,175 @@ class GameFlow:
         self.story_game = None
         self.story_scene = None
         self.dialog_active = False
+        self._state_getter = state_getter
+        self.state = ScreenState.START
+        self._snapshot_counter = 0
+        self._evaluation_epoch = 0
+        self._history_token = 0
+        self._snapshot = None
+        self.evaluation_service = (
+            evaluation_service
+            if evaluation_service is not None
+            else EvaluationService(evaluator=evaluator)
+        )
+        self.eval_service = self.evaluation_service
+
+    def _state_now(self):
+        if self._state_getter is not None:
+            try:
+                return self._state_getter()
+            except Exception:
+                pass
+        return self.state
+
+    # -- Game Evaluation --------------------------------------------------
+    def reset_evaluation(self):
+        """Cancel pending evaluation work and forget the current snapshot."""
+        self._evaluation_epoch += 1
+        try:
+            self.evaluation_service.cancel()
+        except Exception:
+            pass
+        self._snapshot = None
+
+    def request_evaluation(self):
+        if not getattr(settings, "GAME_EVAL_ENABLED", True):
+            return False
+        if self._state_now() != ScreenState.GAME:
+            return False
+        if self.dialog_active:
+            return False
+        if self.game is None or self.session is None:
+            return False
+        try:
+            state = self.game.prepare_evaluation_state()
+        except Exception:
+            logger.warning("Could not prepare evaluation state", exc_info=True)
+            return False
+        if not state or state.get("status") not in TERMINAL_STATUSES:
+            return False
+        try:
+            self._snapshot_counter += 1
+            self._evaluation_epoch += 1
+            snapshot = snapshot_from_state(
+                state,
+                mode_value=state.get("mode", ""),
+                snapshot_id=self._snapshot_counter,
+                epoch=self._evaluation_epoch,
+            )
+            terminal_info_for(snapshot)
+        except Exception:
+            logger.warning("Could not build evaluation snapshot", exc_info=True)
+            return False
+        self._snapshot = snapshot
+        self._history_token += 1
+        try:
+            if isinstance(self.evaluation_service, EvaluationService):
+                token = self.evaluation_service.start(snapshot)
+            elif hasattr(self.evaluation_service, "start"):
+                token = self.evaluation_service.start(snapshot)
+            else:
+                token = self.evaluation_service.request(snapshot)
+        except Exception:
+            logger.warning("Could not start evaluation service", exc_info=True)
+            self._snapshot = None
+            return False
+        if token is None and isinstance(self.evaluation_service, EvaluationService):
+            self._snapshot = None
+            return False
+        self.navigate(ScreenState.EVALUATION)
+        return True
+
+    def close_evaluation(self):
+        if self._state_now() != ScreenState.EVALUATION:
+            return False
+        snapshot = self._snapshot
+        try:
+            if snapshot is not None:
+                try:
+                    self.evaluation_service.cancel(epoch=snapshot.epoch)
+                except TypeError:
+                    self.evaluation_service.cancel(snapshot.epoch)
+            else:
+                self.evaluation_service.cancel()
+        except Exception:
+            pass
+        self._snapshot = None
+        self._evaluation_epoch += 1
+        self.navigate(ScreenState.GAME)
+        return True
+
+    def current_evaluation(self):
+        if self._snapshot is None:
+            return None
+        snapshot = self._snapshot
+        service = self.evaluation_service
+        current = {}
+        try:
+            current = service.current() or {}
+        except Exception:
+            current = {}
+        frames = current.get("frames") or snapshot.frames
+        result = current.get("result")
+        position_frames = [f for f in frames if not getattr(f, "result_frame", False)]
+        total = current.get("total", len(position_frames))
+        evaluated = current.get(
+            "evaluated",
+            sum(1 for f in position_frames if getattr(f, "position_score", None) is not None),
+        )
+        fallback_frames = current.get(
+            "fallback_frames",
+            sum(1 for f in position_frames if getattr(f, "fallback_used", False)),
+        )
+        pending = bool(current.get("pending", False))
+        complete = bool(current.get("complete", result is not None and not pending))
+        needed_frames = [
+            f for f in position_frames if not getattr(f, "terminal", False)
+        ]
+        all_fallback = bool(
+            complete
+            and len(needed_frames) > 0
+            and fallback_frames >= len(needed_frames)
+        )
+        return EvaluationView(
+            snapshot=snapshot,
+            snapshot_id=snapshot.snapshot_id,
+            epoch=snapshot.epoch,
+            frames=frames,
+            result=result,
+            pending=pending,
+            complete=complete,
+            error=current.get("error"),
+            evaluated=evaluated,
+            total=total,
+            fallback_frames=fallback_frames,
+            all_fallback=all_fallback,
+            some_fallback=bool(fallback_frames > 0),
+            service=service,
+        )
+
+    def confirm_resign(self):
+        if self._state_now() != ScreenState.GAME:
+            return False
+        if self.dialog_active:
+            return False
+        if self.game is None:
+            return False
+        return bool(self.game.resign())
+
+    def close(self):
+        service = self.evaluation_service
+        closer = getattr(service, "close", None)
+        if not callable(closer):
+            closer = getattr(service, "shutdown", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception:
+                pass
+
+    def shutdown(self):
+        self.close()
 
     def set_game(self, game):
         self.game = game
@@ -113,6 +312,7 @@ class GameFlow:
         self.navigate(ScreenState.MODE)
 
     def back_to_start(self):
+        self.reset_evaluation()
         self.navigate(ScreenState.START)
 
     def choose_rule(self, mode=PlayMode.SELF_PLAY):
@@ -134,6 +334,7 @@ class GameFlow:
         self.new_game(rule, mode)
 
     def new_game(self, rule=None, mode=None):
+        self.reset_evaluation()
         mode = mode or PlayMode.SELF_PLAY
         if self.session is not None:
             self.session.start_new(mode)
@@ -187,6 +388,7 @@ class GameFlow:
         )
 
     def continue_game(self, name):
+        self.reset_evaluation()
         if self.session is not None:
             self.session.load(name)
         if self.game is not None:
@@ -271,11 +473,15 @@ class GameFlow:
         self._guard_leave(self.quit_app)
 
     def _guard_leave(self, complete):
+        def guarded_complete():
+            self.reset_evaluation()
+            complete()
+
         self.open_dialog(
             Dialog(
                 "Do you want to quit?",
                 [
-                    ("Yes", lambda: self._confirmed_leave(complete)),
+                    ("Yes", lambda: self._confirmed_leave(guarded_complete)),
                     ("No", self.close_dialog),
                 ],
             )
@@ -347,6 +553,7 @@ class GameFlow:
 
     def _play_selected_bot(self, bot):
         self.close_dialog()
+        self.reset_evaluation()
         rule = rule_by_key(bot.rule_key)
         if self.session is not None:
             self.session.start_new(PlayMode.COMPUTER)
