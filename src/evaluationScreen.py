@@ -60,6 +60,8 @@ class EvaluationScreen(Screen):
         self._review_frame = None
         self._review_edited = False
         self._review_moves = []
+        self._review_history = []
+        self._review_manual_count = 0
         self._review_grid = None
         self._review_current_player = "X"
         self._review_status = STATUS_PLAYING
@@ -249,6 +251,8 @@ class EvaluationScreen(Screen):
         self._review_frame = None
         self._review_edited = False
         self._review_moves = []
+        self._review_history = []
+        self._review_manual_count = 0
         self._review_grid = None
         self._review_current_player = "X"
         self._review_status = STATUS_PLAYING
@@ -398,6 +402,8 @@ class EvaluationScreen(Screen):
         count = int(getattr(base, "move_number", 0) or 0)
         prefix = list(snapshot_moves[: min(count, len(snapshot_moves))])
         self._review_moves = prefix
+        self._review_history = []
+        self._review_manual_count = 0
         self._review_grid = [list(int(value or 0) for value in line) for line in grid]
         self._review_current_player = self._side_from_grid(grid)
         self._review_status = STATUS_PLAYING
@@ -407,6 +413,40 @@ class EvaluationScreen(Screen):
         self._review_edited = True
         self._stop_autoplay()
         return True
+
+    def undo_review_move(self):
+        """Undo the latest manual stone in the editable review branch."""
+        if not self._review_edited:
+            return False
+        self._stop_autoplay()
+        if self._review_manual_count <= 1 or not self._review_history:
+            self._clear_review_branch()
+            self._refresh_suggestions()
+            self._sync_controls()
+            return True
+        (
+            grid,
+            moves,
+            current_player,
+            status,
+            end_reason,
+            win_cells,
+            last_move,
+        ) = self._review_history.pop()
+        self._review_grid = grid
+        self._review_moves = moves
+        self._review_current_player = current_player
+        self._review_status = status
+        self._review_end_reason = end_reason
+        self._review_win_cells = win_cells
+        self._review_last_move = last_move
+        self._review_manual_count = max(0, self._review_manual_count - 1)
+        self._review_frame = self._build_branch_frame()
+        self._refresh_suggestions()
+        self._sync_controls()
+        return True
+
+    undo_review = undo_review_move
 
     def place_review_move(self, row, col):
         """Place one manual stone on the review board (self-play branch)."""
@@ -439,6 +479,19 @@ class EvaluationScreen(Screen):
             return False
         if self._review_grid[row][col] not in (0, None):
             return False
+        if self._review_manual_count > 0:
+            self._review_history.append(
+                (
+                    [list(line) for line in self._review_grid],
+                    list(self._review_moves),
+                    self._review_current_player,
+                    self._review_status,
+                    self._review_end_reason,
+                    tuple(self._review_win_cells),
+                    self._review_last_move,
+                )
+            )
+        self._review_manual_count += 1
         side = self._review_current_player
         side_int = 1 if side == "X" else 2
         self._review_grid[row][col] = side_int
@@ -594,6 +647,9 @@ class EvaluationScreen(Screen):
         self._manual_nav(0)
 
     def go_prev(self):
+        if self._review_edited:
+            self.undo_review_move()
+            return
         self._manual_nav(self._frame_index - 1)
 
     def go_next(self):
@@ -755,8 +811,8 @@ class EvaluationScreen(Screen):
     def _sync_controls(self):
         max_index = self.max_frame_index
         if self._review_edited:
-            first_enabled = self._frame_index > 0
-            prev_enabled = self._frame_index > 0
+            first_enabled = self._frame_index > 0 or self._review_manual_count > 0
+            prev_enabled = True
             next_enabled = False
             last_enabled = False
             play_enabled = False

@@ -2858,8 +2858,21 @@ def main():
     assert edit_frame2.move_number == 2
     assert eval_screen.place_review_move(7, 7) is False
     assert eval_screen.next_button.enabled is False
+    assert eval_screen.prev_button.enabled is True
     eval_screen.render(app.screen)
-    # Reset branch for the remaining replay/navigation tests.
+    # Back/Prev undoes the latest manual stone, then returns to original frame.
+    eval_screen.go_prev()
+    assert eval_screen.review_edited is True
+    undo_frame = eval_screen._current_frame()
+    assert undo_frame.grid[7][7] == 1 and undo_frame.grid[0][0] == 0
+    assert undo_frame.move_number == 1
+    assert eval_screen.next_button.enabled is False
+    assert eval_screen.prev_button.enabled is True
+    eval_screen.go_prev()
+    assert eval_screen.review_edited is False
+    assert eval_screen.frame_index == frame_total - 1
+    assert eval_screen._current_frame().grid[7][7] == 0
+    # Reset branch/navigation for the remaining replay tests.
     eval_screen.go_first()
     assert eval_screen.review_edited is False
     assert eval_screen.frame_index == 0
