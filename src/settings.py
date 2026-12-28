@@ -489,3 +489,79 @@ STORY_SCENE_QUIP_HEIGHT = 76
 STORY_SCENE_QUIP_FONT_SIZE = 17
 STORY_SCENE_INTERLUDE_WIDTH = 900
 STORY_SCENE_INTERLUDE_FONT_SIZE = 21
+
+# Story artwork. Paths are relative to assets/ and loaded through assets.load().
+STORY_PORTRAITS = {
+    "TRUNG": ("story", "characters", "trung_idle.png"),
+    "HUY": ("story", "characters", "huy_crest.png"),
+    "KHOA": ("story", "characters", "khoa_idle.png"),
+    "ĐỨC": ("story", "characters", "duc_idle.png"),
+    "QUANG": ("story", "characters", "quang_idle.png"),
+    "KIỆT": ("story", "characters", "kiet_idle.png"),
+}
+STORY_NPC_BASE = ("story", "characters", "npc_base.png")
+STORY_NPC_TITLES = {
+    "TRÀ SỮA": ("TÍN ĐỒ", "TRÀ SỮA"),
+    "CÚ ĐÊM": ("CÚ ĐÊM", "KTX"),
+    "GIỮ CHỖ": ("NGƯỜI", "GIỮ CHỖ"),
+    "DEADLINE": ("THỢ CÀY", "DEADLINE"),
+    "THỦ THƯ": ("THỦ THƯ",),
+    "HỌC BỔNG": ("KẺ SĂN", "HỌC BỔNG"),
+    "ĐÁM ĐÔNG": ("ĐÁM ĐÔNG",),
+}
+STORY_NPC_FACE_RECT = (320, 238, 224, 80)
+STORY_BACKGROUNDS = {
+    name: ("story", "backgrounds", name + ".png")
+    for name in ("canteen", "hallway", "library", "final_room", "restaurant")
+}
+STORY_SCENE_BACKGROUNDS = {
+    "Cảnh 1: Canteen": "canteen",
+    "Tutorial:": "canteen",
+    "Cảnh 2: Sau tutorial": "canteen",
+    "Cảnh 1: Sân trường": "courtyard",
+    "Trận 1.1:": "courtyard",
+    "Cảnh chuyển: Đường ra ký túc xá": "courtyard",
+    "Trận 1.2:": "courtyard",
+    "Giữa hồi: GG": "courtyard",
+    "Trận 1.3": "courtyard",
+    "Cảnh 1: Hành lang giảng đường": "hallway",
+    "Trận 2.1:": "hallway",
+    "Trận 2.2:": "hallway",
+    "Giữa hồi: Cửa cầu thang": "hallway",
+    "Trận 2.3": "hallway",
+    "Chen cảnh: Dãy bàn cuối lớp": "hallway",
+    "Trận 2.4": "hallway",
+    "Cảnh 1: Cửa thư viện": "library",
+    "Trận 3.": "library",
+    "Giữa hồi: Ban công": "library",
+    "Sau trận: Tờ phao": "library",
+    "Cảnh 1: Cuối hành lang thư viện": "final_room",
+    "Phase 1:": "final_room",
+    "Chuyển pha": "final_room",
+    "Phase 2:": "final_room",
+    "Lượt ": "final_room",
+    "Vòng tự động:": "final_room",
+    "Trung còn 50 HP": "final_room",
+    "Sau trận: 21:00": "final_room",
+    "Cảnh Gắn kết": "restaurant",
+}
+STORY_PORTRAIT_OVERLAP = 80
+STORY_ART_MARGIN = 28
+
+# Background and optional portrait for each Story battle.
+STORY_BATTLE_ART = {
+    "tutorial_khoa": ("canteen", "KHOA"),
+    "tra_sua": (None, "TRÀ SỮA"),
+    "cu_dem": (None, "CÚ ĐÊM"),
+    "huy": (None, "HUY"),
+    "giu_cho": ("hallway", "GIỮ CHỖ"),
+    "deadline": ("hallway", "DEADLINE"),
+    "quang": ("hallway", "QUANG"),
+    "duc": ("hallway", "ĐỨC"),
+    "thu_thu": ("library", "THỦ THƯ"),
+    "hoc_bong": ("library", "HỌC BỔNG"),
+    "kiet": ("library", "KIỆT"),
+    "trung_phase1": ("final_room", "TRUNG"),
+}
+STORY_BATTLE_AVATAR_SIZE = (86, 130)
+STORY_BATTLE_BACKGROUND_DIM = 145

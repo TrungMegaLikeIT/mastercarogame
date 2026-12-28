@@ -1,6 +1,7 @@
 import pygame
 
 import assets
+import cyberUI
 import settings
 from screen import Screen
 from Button import Button
@@ -86,6 +87,8 @@ class Dialog(Screen):
         surface.blit(scrim, (0, 0))
         panel_rect = self.panel.get_rect(center=center)
         surface.blit(self.panel, panel_rect)
+        cyberUI.frame(surface, panel_rect, settings.NEON_CYAN,
+                      pygame.time.get_ticks() * 0.001, cut=22)
         title = self.title_font.render(self.title, True, settings.DIALOG_TITLE_COLOR)
         surface.blit(title, title.get_rect(center=(center[0], panel_rect.top + 46)))
         self.sprites.draw(surface)

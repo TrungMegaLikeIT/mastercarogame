@@ -1,5 +1,6 @@
 """Brief Story Mode guide text and its reusable wrapped panel widget."""
 import pygame
+import cyberUI
 
 import assets
 import settings
@@ -117,6 +118,7 @@ class GuidePanel(pygame.sprite.Sprite):
         pygame.draw.rect(
             self.image, settings.NEON_CYAN, rect, width=2, border_radius=12
         )
+        cyberUI.frame(self.image, rect, settings.NEON_CYAN, pygame.time.get_ticks() * 0.001)
         padding = settings.STORY_GUIDE_PADDING
         title = self.title_font.render(self.title, True, settings.NEON_CYAN)
         self.image.blit(title, (padding, padding))

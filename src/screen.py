@@ -1,5 +1,6 @@
 import pygame
 
+import cyberUI
 import settings as settings
 
 
@@ -37,32 +38,18 @@ class Screen:
         self.sprites.draw(surface)
 
     def _render_bg_fx(self, surface):
-        """Slow ambient cyberpunk background animation: drifting particles & scanlines."""
-        import math
-        w, h = surface.get_size()
+        """Animate the shared holographic environment and display chassis."""
         t = pygame.time.get_ticks() * 0.001
-        fx = pygame.Surface((w, h), pygame.SRCALPHA)
+        cyberUI.atmosphere(surface, t)
+        cyberUI.chassis(surface, t)
 
-        # Slowly pulsing corner aura glows
-        p1 = 0.5 + 0.5 * math.sin(t * 0.9)
-        p2 = 0.5 + 0.5 * math.cos(t * 0.7)
-        pygame.draw.circle(fx, (0, 240, 255, int(10 + 16 * p1)), (int(w * 0.14), int(h * 0.22)), int(220 + 40 * p1))
-        pygame.draw.circle(fx, (255, 42, 133, int(10 + 16 * p2)), (int(w * 0.86), int(h * 0.78)), int(240 + 40 * p2))
+    def _draw_board_frame(self, surface, rect, accent):
+        t = pygame.time.get_ticks() * 0.001
+        cyberUI.frame(surface, rect.inflate(22, 22), accent, t, cut=18)
+        cyberUI.discharge(surface, rect.inflate(16, 16), accent, t)
 
-        # Slow drifting neon data motes rising upward
-        for i in range(18):
-            seed = i * 37.3
-            px = int((seed * 73.1 + math.sin(t * 0.4 + i) * 28) % w)
-            py = int((h - (t * (14 + (i % 5) * 6) + seed * 19.7) % (h + 40)) + 20)
-            col = (0, 240, 255, 70) if i % 3 == 0 else ((255, 42, 133, 60) if i % 3 == 1 else (178, 82, 255, 65))
-            r = 2 if i % 2 == 0 else 1
-            pygame.draw.circle(fx, col, (px, py), r)
-
-        # Slow moving horizontal holographic scanline band
-        band_y = int(((t * 36) % (h + 120)) - 60)
-        pygame.draw.rect(fx, (0, 240, 255, 14), (0, band_y, w, 46))
-        pygame.draw.line(fx, (0, 240, 255, 45), (0, band_y + 23), (w, band_y + 23), 1)
-        surface.blit(fx, (0, 0))
+    def _draw_board_glass(self, surface, rect):
+        cyberUI.board_glass(surface, rect, pygame.time.get_ticks() * 0.001)
 
     def background(self, surface):
         """Dark cyberpunk anime background: deep obsidian gradient + subtle neon grid."""

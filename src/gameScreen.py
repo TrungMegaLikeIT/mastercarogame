@@ -547,6 +547,7 @@ class GameScreen(Screen):
     def render(self, surface):
         import math, pygame
         surface.blit(self._get_bot_bg(surface), (0, 0))
+        self._render_bg_fx(surface)
         t = pygame.time.get_ticks() * 0.001
 
         # Glowing magenta/cyan chamfered board frame + crackling lightning arcs
@@ -569,7 +570,9 @@ class GameScreen(Screen):
             pygame.draw.circle(surface, (240, 252, 255), (cx, cy), 2)
 
         # Draw board & UI sprites
+        self._draw_board_frame(surface, self.board.rect, accent)
         self.sprites.draw(surface)
+        self._draw_board_glass(surface, self.board.rect)
 
         # Overlapping full-body character cutout on the left side
         if self.active_bot is not None and self.flow.session is not None and self.flow.session.mode == PlayMode.COMPUTER:

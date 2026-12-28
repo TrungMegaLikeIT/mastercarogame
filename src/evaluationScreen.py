@@ -6,6 +6,7 @@ import logging
 import pygame
 
 import assets
+import cyberUI
 import settings
 from Button import Button
 from gameEvaluation import (
@@ -867,6 +868,8 @@ class EvaluationScreen(Screen):
             width=settings.GAME_EVAL_PANEL_BORDER,
             border_radius=settings.GAME_EVAL_PANEL_RADIUS,
         )
+        cyberUI.frame(surface, rect, settings.NEON_VIOLET,
+                      pygame.time.get_ticks() * 0.001, cut=12)
 
     def _is_computer_mode(self):
         mode = getattr(self._snapshot, "mode", "")

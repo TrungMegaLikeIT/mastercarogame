@@ -2,6 +2,7 @@
 import pygame
 
 import assets
+import cyberUI
 import settings
 
 _CLIPBOARD = ""
@@ -418,6 +419,9 @@ class TextBox(pygame.sprite.Sprite):
 
     def _redraw(self, cursor=False):
         self.image.blit(self._panel, (0, 0))
+        cyberUI.frame(self.image, self.image.get_rect(),
+                      settings.NEON_CYAN if self.editable else settings.NEON_VIOLET,
+                      pygame.time.get_ticks() * 0.001)
         if self.caption:
             caption = self.caption_font.render(
                 self.caption, True, settings.TEXTBOX_TEXT_COLOR

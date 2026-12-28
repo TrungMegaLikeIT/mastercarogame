@@ -4,8 +4,10 @@ import logging
 import pygame
 
 import assets
+import cyberUI
 import config
 import settings
+import storyArt
 import storyData
 import storyProgress
 from board import Board
@@ -140,6 +142,7 @@ class StoryGameScreen(Screen):
         self._hp_last_ms = 0
         self._popups = []
         self._hover_item_desc = ""
+        self._battle_art_cache = {}
         self.start_battle(self.stage_key)
 
     # -- setup ----------------------------------------------------------
@@ -804,6 +807,41 @@ class StoryGameScreen(Screen):
         )
 
     # -- rendering ------------------------------------------------------
+    def _battle_avatar(self):
+        _, speaker = settings.STORY_BATTLE_ART.get(self.stage_key, (None, None))
+        if speaker is None:
+            return None
+        size = settings.STORY_BATTLE_AVATAR_SIZE
+        key = ("avatar", speaker, size)
+        if key not in self._battle_art_cache:
+            image = storyArt.portrait(speaker)
+            if image is None:
+                return None
+            crop_h = round(image.get_height() * 0.55)
+            crop_w = min(image.get_width(), round(crop_h * size[0] / size[1]))
+            crop = pygame.Rect((image.get_width() - crop_w) // 2, 0, crop_w, crop_h)
+            self._battle_art_cache[key] = pygame.transform.smoothscale(
+                image.subsurface(crop), size
+            )
+        return self._battle_art_cache[key]
+
+    def _battle_background(self, surface):
+        name, _ = settings.STORY_BATTLE_ART.get(self.stage_key, (None, None))
+        path = settings.STORY_BACKGROUNDS.get(name)
+        if path is None:
+            surface.blit(self.background(surface), (0, 0))
+            self._render_bg_fx(surface)
+            return
+        key = ("background", path, surface.get_size())
+        if key not in self._battle_art_cache:
+            image = assets.cover(path, surface.get_size()).copy()
+            shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+            shade.fill((6, 8, 18, settings.STORY_BATTLE_BACKGROUND_DIM))
+            image.blit(shade, (0, 0))
+            self._battle_art_cache[key] = image
+        surface.blit(self._battle_art_cache[key], (0, 0))
+        self._render_bg_fx(surface)
+
     def _draw_panel(self, surface, rect, player, header):
         battle = self.battle
         accent = (
@@ -817,11 +855,24 @@ class StoryGameScreen(Screen):
         )
         border = settings.NEON_EMERALD if active else accent
         pygame.draw.rect(surface, border, rect, width=2, border_radius=12)
+        cyberUI.frame(surface, rect, border, pygame.time.get_ticks() * 0.001)
+        avatar = self._battle_avatar() if player == StoryBattle.ENEMY else None
+        avatar_rect = None
+        if avatar is not None:
+            avatar_rect = avatar.get_rect(topright=(rect.right - 8, rect.top + 8))
+            surface.blit(avatar, avatar_rect)
+            pygame.draw.rect(surface, accent, avatar_rect, width=1)
         x = rect.left + settings.STORY_PANEL_PADDING
         y = rect.top + 12
+        if avatar_rect is not None:
+            available = avatar_rect.left - x - 6
+            while header and self._header_font.size(header)[0] > available:
+                header = header[:-1]
+            if header != f"{self.stage['name'].upper()} (O)":
+                header = header[:-1] + "…" if header else ""
         header_surf = self._header_font.render(header, True, accent)
         surface.blit(header_surf, (x, y))
-        if active:
+        if active and avatar_rect is None:
             tag = self._small_font.render("LƯỢT", True, settings.BG_DEEP)
             pill = tag.get_rect(
                 topright=(rect.right - settings.STORY_PANEL_PADDING, y + 2)
@@ -867,6 +918,8 @@ class StoryGameScreen(Screen):
         flash = now_ms < self._hp_flash_until.get(player, 0)
         bar_x = x + shake_x
         bar_w = rect.width - 2 * settings.STORY_PANEL_PADDING
+        if avatar_rect is not None and y < avatar_rect.bottom:
+            bar_w = avatar_rect.left - x - 6
         import math
         for disp_val, trail_val in zip(disp_vals, trail_vals):
             bar_rect = pygame.Rect(bar_x, y, bar_w, settings.STORY_BAR_HEIGHT)
@@ -932,6 +985,8 @@ class StoryGameScreen(Screen):
                 break
             surface.blit(eff, (x, ey))
             ey += eff.get_height() + settings.STORY_EFFECT_GAP
+        telemetry = pygame.Rect(x, ey + 6, rect.right - x - 12, rect.bottom - ey - 18)
+        cyberUI.telemetry(surface, telemetry, accent, now_ms * 0.001, active)
 
     def _draw_log(self, surface):
         """Show active hover tooltip, dialogue quip, or recent combat log without covering the board."""
@@ -1050,8 +1105,8 @@ class StoryGameScreen(Screen):
         )
 
     def render(self, surface):
-        surface.blit(self.background(surface), (0, 0))
-        self._render_bg_fx(surface)
+        self._battle_background(surface)
+        self._draw_board_frame(surface, self.board.rect, self.stage.get("accent", settings.NEON_CYAN))
         width = surface.get_width()
         accent = self.stage.get("accent", settings.NEON_CYAN)
         title = self._title_font.render(
@@ -1081,6 +1136,7 @@ class StoryGameScreen(Screen):
         )
         self._draw_log(surface)
         self.sprites.draw(surface)
+        self._draw_board_glass(surface, self.board.rect)
         self._draw_quip(surface)
         if self.battle.is_over:
             self._draw_result(surface)

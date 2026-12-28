@@ -1,5 +1,6 @@
 """Widget chọn luật chơi, hiển thị trong hộp thoại New Game."""
 import pygame
+import cyberUI
 
 import assets
 import settings
@@ -85,6 +86,8 @@ class RuleChooser(pygame.sprite.Sprite):
             width=2,
             border_radius=12,
         )
+        cyberUI.frame(self.image, rect, settings.NEON_CYAN if index == self._hover
+                      else settings.NEON_VIOLET, pygame.time.get_ticks() * 0.001)
         name = self.name_font.render(rule.label, True, settings.RULE_TEXT_COLOR)
         self.image.blit(name, (16, rect.top + 12))
         lines = self._wrap(self.desc_font, rule.description, self.width - 32)

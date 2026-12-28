@@ -97,6 +97,17 @@ class Board(pygame.sprite.Sprite):
                 pygame.draw.circle(image, (0, 240, 255, 32), (cx, cy), 10)
                 pygame.draw.circle(image, (0, 240, 255, 70), (cx, cy), 6)
                 pygame.draw.circle(image, (180, 250, 255, 220), (cx, cy), 3)
+        # Embedded edge conduits and coordinate notches.
+        for i in range(1, self.cols):
+            x = i * s
+            pygame.draw.lines(image, (0, 240, 255, 105), False,
+                              [(x-7, 3), (x-3, 7), (x+5, 7)], 1)
+            pygame.draw.lines(image, (255, 42, 133, 100), False,
+                              [(x-7, h-4), (x-3, h-8), (x+5, h-8)], 1)
+        for i in range(1, self.rows):
+            y = i * s
+            pygame.draw.line(image, (0, 240, 255, 100), (3, y), (8, y), 2)
+            pygame.draw.line(image, (255, 42, 133, 100), (w-9, y), (w-4, y), 2)
         pygame.draw.rect(image, settings.NEON_CYAN, (0, 0, w, h), 2)
         return image
 

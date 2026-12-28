@@ -1,5 +1,6 @@
 """Scrollable list of saved games, shown inside the Continue dialog."""
 import pygame
+import cyberUI
 
 import assets
 import settings
@@ -178,6 +179,9 @@ class FileListView(pygame.sprite.Sprite):
         pygame.draw.rect(
             self.image, color, (0, row.top, self.width, row.height - 2), border_radius=8
         )
+        cyberUI.frame(self.image, pygame.Rect(0, row.top, self.width, row.height - 2),
+                      settings.NEON_CYAN if index == self._hover_row else settings.NEON_VIOLET,
+                      pygame.time.get_ticks() * 0.001, cut=10)
         name = self._fit(self.name_font, save.get("name", ""), 280)
         self.image.blit(
             self.name_font.render(name, True, settings.LIST_TEXT_COLOR),

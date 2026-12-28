@@ -1,4 +1,5 @@
 import math
+from functools import lru_cache
 import pygame
 
 import assets
@@ -10,6 +11,21 @@ _ACCENT_MAP = {
     "grey": (132, 146, 178),
     "red": settings.NEON_MAGENTA,
 }
+
+
+@lru_cache(maxsize=128)
+def _button_skin(color, style, width, height):
+    palette = color if color in ("blue", "green", "grey", "red", "yellow") else "blue"
+    variant = style if style in ("flat", "line") else "flat"
+    source = assets.load("ui", "buttons", f"{palette}_{variant}.png")
+    skin = assets.nine_slice(source, (width, height), settings.NINE_SLICE_MARGIN)
+    skin.fill((70, 80, 105), special_flags=pygame.BLEND_RGB_MULT)
+    mask = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.polygon(mask, (255, 255, 255, 255),
+                        _chamfer_points(width, height, min(18, height // 3), 2))
+    skin.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    skin.set_alpha(60)
+    return skin
 
 
 def _chamfer_points(w, h, cut=16, pad=0):
@@ -45,6 +61,7 @@ class Button(pygame.sprite.Sprite):
         self._phase = hash(text) % 100 * 0.0628
         self._font = assets.font(self.font_size, self.unicode)
         self._base_circuits = self._make_circuits()
+        self._skin = _button_skin(self.color, self.style, self.width, self.height)
         self.image = self._render_frame(0.0, 0.0)
         self.rect = self.image.get_rect()
 
@@ -84,6 +101,7 @@ class Button(pygame.sprite.Sprite):
             bg_alpha,
         )
         pygame.draw.polygon(frame, bg, pts)
+        frame.blit(self._skin, (0, 0))
 
         # Subtle circuit traces that brighten on hover
         frame.blit(self._base_circuits, (0, 0))
@@ -119,6 +137,19 @@ class Button(pygame.sprite.Sprite):
         # Corner accent notches
         pygame.draw.line(frame, accent, (2, cut), (cut, 2), 3)
         pygame.draw.line(frame, accent, (w - cut, h - 2), (w - 2, h - cut), 3)
+        # Animated status chevrons and inset telemetry strips.
+        for i in range(3):
+            level = int(65 + 125 * (0.5 + 0.5 * math.sin(t * 5 + i * 1.5 + self._phase)))
+            x = 12 + i * 6
+            y = h // 2
+            pygame.draw.lines(frame, (*accent, level), False,
+                              [(x, y-4), (x+3, y), (x, y+4)], 1)
+            pygame.draw.lines(frame, (*accent, level), False,
+                              [(w-x, y-4), (w-x-3, y), (w-x, y+4)], 1)
+        for i in range(5):
+            x = cut + 5 + i * 5
+            pygame.draw.line(frame, (*accent, 105 + int(55 * pulse)),
+                             (x, h-7), (x+2, h-7), 1)
 
         # Crisp centered label with subtle glow shadow
         text_str = self._fit_text(self._font)

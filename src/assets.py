@@ -9,16 +9,33 @@ SYSTEM_FONT_NAMES = "bahnschrift,segoeui,arial"
 
 _images = {}
 _fonts = {}
+_covers = {}
 
 
 def load(*path):
     """Return the cached surface for `assets/<path...>`."""
     key = os.path.join(*path)
     if key not in _images:
-        _images[key] = pygame.image.load(
-            os.path.join(ASSETS_DIR, *path)
-        ).convert_alpha()
+        image = pygame.image.load(os.path.join(ASSETS_DIR, *path))
+        _images[key] = image.convert_alpha() if pygame.display.get_surface() else image
     return _images[key]
+
+
+def cover(path, size):
+    """Scale and center-crop an image to fill a display surface."""
+    key = (tuple(path), tuple(size))
+    if key not in _covers:
+        image = load(*path)
+        scale = max(size[0] / image.get_width(), size[1] / image.get_height())
+        scaled = pygame.transform.smoothscale(
+            image, (round(image.get_width() * scale), round(image.get_height() * scale))
+        )
+        crop = pygame.Rect(
+            (scaled.get_width() - size[0]) // 2,
+            (scaled.get_height() - size[1]) // 2, *size
+        )
+        _covers[key] = scaled.subsurface(crop).copy()
+    return _covers[key]
 
 
 def font(size, unicode=False):

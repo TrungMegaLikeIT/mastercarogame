@@ -2,8 +2,10 @@
 import pygame
 
 import assets
+import cyberUI
 import config
 import settings
+import storyArt
 import storyData
 import storyProgress
 from Button import Button
@@ -95,6 +97,7 @@ class StorySceneScreen(Screen):
         self._hud_trail_until = {}
         self._hud_last_ms = 0
         self._last_location = ""
+        self._art_cache = {}
 
     # -- lifecycle -------------------------------------------------------
     def start_new(self):
@@ -464,6 +467,42 @@ class StorySceneScreen(Screen):
         title = self._chapter_font.render(label, True, settings.NEON_CYAN)
         surface.blit(title, title.get_rect(midtop=(width // 2, 22)))
 
+    def _story_background(self, surface):
+        """Use scene artwork when available, keeping the standard scene otherwise."""
+        location = str(self.vm.vars.get("location", "")) if self.vm else ""
+        name = next((name for prefix, name in settings.STORY_SCENE_BACKGROUNDS.items()
+                     if location.startswith(prefix)), None)
+        path = settings.STORY_BACKGROUNDS.get(name)
+        if path is None:
+            surface.blit(self.background(surface), (0, 0))
+            return False
+        surface.blit(assets.cover(path, surface.get_size()), (0, 0))
+        return True
+
+    def _draw_portrait(self, surface):
+        if self.line_kind != "say":
+            return
+        speaker = self.speaker.upper()
+        image = storyArt.portrait(speaker)
+        if image is None:
+            return
+        width, height = surface.get_size()
+        bottom = (height - settings.STORY_SCENE_BOX_MARGIN
+                  - settings.STORY_SCENE_BOX_HEIGHT + settings.STORY_PORTRAIT_OVERLAP)
+        scale = min((bottom - 70) / image.get_height(),
+                    (width // 2) / image.get_width())
+        if scale <= 0:
+            return
+        size = (max(1, round(image.get_width() * scale)),
+                max(1, round(image.get_height() * scale)))
+        key = (speaker, size, "portrait")
+        if key not in self._art_cache:
+            self._art_cache[key] = pygame.transform.smoothscale(image, size)
+        rect = self._art_cache[key].get_rect(
+            bottomright=(width - settings.STORY_ART_MARGIN, bottom - 8)
+        )
+        surface.blit(self._art_cache[key], rect)
+
     def _animate_hud_hp(self, key, target_hp, now_ms):
         prev_ms = self._hud_last_ms or now_ms
         dt = min(0.1, max(0.0, (now_ms - prev_ms) / 1000.0))
@@ -658,6 +697,7 @@ class StorySceneScreen(Screen):
         accent = self._speaker_accent()
         pygame.draw.rect(panel, (*settings.BG_PANEL, 244), panel.get_rect(), border_radius=14)
         pygame.draw.rect(panel, accent, panel.get_rect(), width=2, border_radius=14)
+        cyberUI.frame(panel, panel.get_rect(), accent, pygame.time.get_ticks() * 0.001)
         padding = settings.STORY_SCENE_PADDING
         y = padding - 6
         if self.line_kind == "say" and self.speaker:
@@ -780,8 +820,14 @@ class StorySceneScreen(Screen):
         if self.ending_name is not None:
             self._draw_ending(surface)
             return
-        surface.blit(self.background(surface), (0, 0))
-        self._render_bg_fx(surface)
+        has_art = self._story_background(surface)
+        if not has_art:
+            self._render_bg_fx(surface)
+        else:
+            cyberUI.chassis(surface, pygame.time.get_ticks() * 0.001)
+        if not (self.vm is not None
+                and self.vm.vars.get("location") == "Cảnh 0: Nhóm chat"):
+            self._draw_portrait(surface)
         if self.vm is not None and self.vm.vars.get("dark_lock"):
             overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
             overlay.fill((40, 0, 70, 70))
