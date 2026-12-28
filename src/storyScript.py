@@ -6,10 +6,97 @@ visual-novel screen. State lives in the Story Mode progress data so the
 campaign can be continued or restored from a checkpoint.
 """
 import copy
+import re
 
 import storyData
 
 BLOCKING_KINDS = {"say", "n", "sys", "choice", "battle", "final_move", "ending"}
+
+# Stage directions / script notes that should not be shown to the player.
+_HIDDEN_NARRATION_PREFIXES = (
+    "Nền:",
+    "Nền đen.",
+    "Nhạc:",
+    "Màn hình tắt.",
+    "Màn hình tối",
+    "Toàn cảnh.",
+    "Hết hồi tưởng.",
+    "Hồi tưởng theo lời",
+    "Cận cảnh:",
+    "Cận cảnh ",
+    "Chen cảnh:",
+    "HP về 0. Màn hình tối hẳn. Game kiểm tra",
+    "Khoa: 50 HP,",
+    "Tín đồ Trà sữa: 55 HP",
+    "Cú đêm KTX: 65 HP",
+    "Huy: 115 HP",
+    "Người giữ chỗ: 70 HP",
+    "Thợ cày deadline: 80 HP",
+    "Quang: 140 HP",
+    "Đức: 160 HP",
+    "Thủ thư: 85 HP",
+    "Kẻ săn học bổng: 95 HP",
+    "Kiệt: 190 HP",
+    "Trung: 250 HP",
+    "Người chơi: 100 HP",
+)
+
+_STRIP_PREFIXES = (
+    "Chữ trên nền đen: ",
+    "Loa thư viện: ",
+    "Cận cảnh: ",
+)
+
+_REWARD_SUFFIX_RE = re.compile(r"\s*\(\s*\+\d+[^)]*\)\s*$")
+_INLINE_PAREN_RE = re.compile(r"\s*\([^)]*\)")
+
+
+def clean_speaker(speaker):
+    """Strip parenthetical stage/expression directions from a speaker label."""
+    if not speaker:
+        return ""
+    return speaker.split(" (", 1)[0].strip()
+
+
+def clean_dialogue_text(text):
+    """Strip inline parenthetical acting cues from dialogue text."""
+    if not text:
+        return ""
+    cleaned = _INLINE_PAREN_RE.sub("", text)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def clean_option_text(text):
+    """Hide hidden stat rewards like '(+1 Sợi dây)' or '(+1 Gắn kết Huy)'."""
+    return _REWARD_SUFFIX_RE.sub("", text).strip()
+
+
+def clean_choice_title(title):
+    """Strip the script prefix 'Lựa chọn — ' from choice prompts."""
+    if title.startswith("Lựa chọn — "):
+        return title[len("Lựa chọn — "):].strip()
+    return title
+
+
+def is_hidden_stage_direction(text):
+    """True when a narration line is a production/script note rather than story."""
+    stripped = text.strip()
+    if not stripped:
+        return True
+    # Keep quote-bearing prefixes like 'Chữ trên nền đen: “Hai năm sau...”'
+    # and 'Loa thư viện: “Thư viện sẽ đóng cửa...”'.
+    if stripped.startswith(("Chữ trên nền đen: ", "Loa thư viện: ")):
+        return False
+    return stripped.startswith(_HIDDEN_NARRATION_PREFIXES)
+
+
+def clean_narration_text(text):
+    """Strip production labels from narration while keeping literary text."""
+    stripped = text.strip()
+    for prefix in _STRIP_PREFIXES:
+        if stripped.startswith(prefix):
+            return stripped[len(prefix):].strip()
+    return stripped
 
 
 def _compile_block(ops, out, labels, patches):
@@ -118,18 +205,29 @@ def substitute(text, username):
     return text.replace("{Tên}", name)
 
 
-def format_line(op, username):
-    """Return (kind, speaker, text) with {Tên} substituted."""
+def format_line(op, username, clean=True):
+    """Return (kind, speaker, text) with {Tên} substituted.
+
+    When ``clean`` is True (default for display), strip speaker acting notes,
+    inline parenthetical stage cues, and production prefixes.
+    """
     kind = op[0]
     if kind == "say":
-        return "say", op[1], substitute(op[2], username)
+        speaker = clean_speaker(op[1]) if clean else op[1]
+        text = substitute(op[2], username)
+        if clean:
+            text = clean_dialogue_text(text)
+        return "say", speaker, text
     if kind == "sys":
         return "sys", "HỆ THỐNG", substitute(op[1], username)
-    return "n", "", substitute(op[1], username)
+    text = substitute(op[1], username)
+    if clean:
+        text = clean_narration_text(text)
+    return "n", "", text
 
 
-def op_to_string(op, username):
-    kind, speaker, text = format_line(op, username)
+def op_to_string(op, username, clean=True):
+    kind, speaker, text = format_line(op, username, clean=clean)
     if kind == "say" and speaker:
         return f"{speaker}: {text}"
     if kind == "sys":

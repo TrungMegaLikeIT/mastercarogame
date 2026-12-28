@@ -130,6 +130,16 @@ class StoryGameScreen(Screen):
         self.interlude_text = None
         self._thresholds_done = set()
         self._last_events = []
+        self._ai_ready_at = 0
+        self._hp_disp = {}
+        self._hp_trail = {}
+        self._hp_trail_until = {}
+        self._hp_shake_until = {}
+        self._hp_flash_until = {}
+        self._hp_flash_color = {}
+        self._hp_last_ms = 0
+        self._popups = []
+        self._hover_item_desc = ""
         self.start_battle(self.stage_key)
 
     # -- setup ----------------------------------------------------------
@@ -138,7 +148,7 @@ class StoryGameScreen(Screen):
         for slot in range(settings.STORY_ITEM_SLOTS):
             buttons.append(
                 Button(
-                    f"Slot {slot + 1}: (empty)",
+                    f"Ô {slot + 1}: (trống)",
                     lambda p=player, s=slot: self._use_item(p, s),
                     width=settings.STORY_ITEM_BUTTON_WIDTH,
                     height=settings.STORY_ITEM_BUTTON_HEIGHT,
@@ -153,7 +163,14 @@ class StoryGameScreen(Screen):
         self.stage_key = stage_key
         self.stage = settings.STORY_BATTLES[stage_key]
         use_rng = self._rng if rng is None else rng
-        self.battle = StoryBattle(self.board, self.stage, rng=use_rng)
+        unlocked = storyProgress.load()["unlocked_items"]
+        self.battle = StoryBattle(
+            self.board,
+            self.stage,
+            rng=use_rng,
+            unlocked_items=unlocked,
+            stage_key=stage_key,
+        )
         self._recorded = False
         self._quip_seen = set()
         self._quip_queue = []
@@ -166,6 +183,19 @@ class StoryGameScreen(Screen):
         self._thresholds_done = set()
         self._last_events = []
         self._player_moves = 0
+        self._ai_ready_at = 0
+        self._hp_disp = {
+            StoryBattle.PLAYER: float(self.battle.hp[StoryBattle.PLAYER]),
+            StoryBattle.ENEMY: float(self.battle.hp[StoryBattle.ENEMY]),
+        }
+        self._hp_trail = dict(self._hp_disp)
+        self._hp_trail_until = {StoryBattle.PLAYER: 0, StoryBattle.ENEMY: 0}
+        self._hp_shake_until = {StoryBattle.PLAYER: 0, StoryBattle.ENEMY: 0}
+        self._hp_flash_until = {StoryBattle.PLAYER: 0, StoryBattle.ENEMY: 0}
+        self._hp_flash_color = {}
+        self._hp_last_ms = pygame.time.get_ticks()
+        self._popups = []
+        self._hover_item_desc = ""
         self.quip_table = list(storyData.STORY_QUIPS.get(stage_key, ()))
         if stage_key != "tutorial_khoa":
             self.quip_table.extend(storyData.COMMON_QUIPS)
@@ -184,7 +214,9 @@ class StoryGameScreen(Screen):
             if key == trigger:
                 self._quip_seen.add(trigger)
                 for line in lines:
-                    self._quip_queue.append(op_to_string(line, self._username()))
+                    self._quip_queue.append(
+                        op_to_string(line, self._username(), clean=True)
+                    )
                 self._pump_quip()
                 return True
         return False
@@ -316,7 +348,7 @@ class StoryGameScreen(Screen):
             return
         self._interlude_index = 0
         self.interlude_text = op_to_string(
-            self._interlude["lines"][0], self._username()
+            self._interlude["lines"][0], self._username(), clean=True
         )
 
     def advance_interlude(self):
@@ -326,7 +358,7 @@ class StoryGameScreen(Screen):
         lines = self._interlude["lines"]
         if self._interlude_index < len(lines):
             self.interlude_text = op_to_string(
-                lines[self._interlude_index], self._username()
+                lines[self._interlude_index], self._username(), clean=True
             )
             return True
         callback = self._interlude.get("on_done")
@@ -335,7 +367,7 @@ class StoryGameScreen(Screen):
             callback()
             if self._interlude is not None:
                 self.interlude_text = op_to_string(
-                    self._interlude["lines"][0], self._username()
+                    self._interlude["lines"][0], self._username(), clean=True
                 )
         return True
 
@@ -522,22 +554,90 @@ class StoryGameScreen(Screen):
         return acted
 
     def retry(self):
+        # If retrying Phase 1 after a torn Cheat sheet + defeat, restore the flag
+        # so the fresh Phase 1 attempt stays consistent with its starting inventory.
+        if self.stage_key == "trung_phase1" and self.battle is not None and self.battle.cheat_torn:
+            data = storyProgress.load()
+            data["flags"]["cheat_sheet"] = True
+            storyProgress.save(data)
         self.start_battle(self.stage_key)
 
     def _continue_after_battle(self):
         if self.battle.status == STATUS_PLAYER_WINS:
             self.flow.finish_story_battle(self.stage_key, True)
 
+    def _spawn_hp_feedback(self, events):
+        now = pygame.time.get_ticks()
+        for event in events:
+            etype = event.get("type")
+            if etype == "damage":
+                target = event["target"]
+                amt = event.get("amount", 0)
+                if amt > 0:
+                    self._hp_trail_until[target] = now + 350
+                    self._hp_shake_until[target] = now + 220
+                    self._hp_flash_until[target] = now + 180
+                    self._hp_flash_color[target] = (255, 255, 255)
+                    self._popups.append({
+                        "player": target,
+                        "text": f"-{amt}",
+                        "color": settings.NEON_MAGENTA,
+                        "until": now + 1000,
+                        "born": now,
+                    })
+            elif etype == "heal":
+                target = event["player"]
+                amt = event.get("amount", 0)
+                if amt > 0:
+                    self._hp_flash_until[target] = now + 260
+                    self._hp_flash_color[target] = settings.NEON_EMERALD
+                    self._popups.append({
+                        "player": target,
+                        "text": f"+{amt}",
+                        "color": settings.NEON_EMERALD,
+                        "until": now + 1000,
+                        "born": now,
+                    })
+            elif etype == "shield_blocked":
+                target = event["target"]
+                self._popups.append({
+                    "player": target,
+                    "text": "CHẶN!",
+                    "color": settings.NEON_CYAN,
+                    "until": now + 900,
+                    "born": now,
+                })
+            elif etype in ("revived", "cheat_sheet"):
+                target = event.get("player") or event.get("target")
+                self._hp_flash_until[target] = now + 500
+                self._hp_flash_color[target] = settings.NEON_AMBER
+                self._popups.append({
+                    "player": target,
+                    "text": "CỨU!",
+                    "color": settings.NEON_AMBER,
+                    "until": now + 1200,
+                    "born": now,
+                })
+
     def _after_action(self):
         battle = self.battle
         events = battle.drain_events()
         self._last_events = events
+        self._spawn_hp_feedback(events)
         if battle.is_over and not self._recorded:
             self._recorded = True
             if battle.status == STATUS_PLAYER_WINS:
                 storyProgress.complete_battle(self.stage_key)
         self._handle_battle_interludes(events)
         self._run_quip_triggers(events)
+        if (
+            self._ai_controls(battle.current_player)
+            and not battle.is_over
+            and self._ai_ready_at == 0
+        ):
+            self._ai_ready_at = pygame.time.get_ticks() + settings.STORY_AI_DELAY_MS
+        elif battle.current_player != StoryBattle.ENEMY:
+            self._ai_ready_at = 0
         self._refresh_ui()
 
     def _refresh_ui(self):
@@ -551,10 +651,10 @@ class StoryGameScreen(Screen):
             for slot, button in enumerate(buttons):
                 key = slots[slot] if slot < len(slots) else None
                 if key is None:
-                    button.set_text(f"Slot {slot + 1}: (empty)")
+                    button.set_text(f"Ô {slot + 1}: (trống)")
                 else:
                     item = ITEMS_BY_KEY[key]
-                    button.set_text(f"{item.name}: {item.short}")
+                    button.set_text(f"{item.name}")
                 enabled = battle.can_use_item(player, slot)
                 if ai_controls_enemy and player == StoryBattle.ENEMY:
                     enabled = False
@@ -583,6 +683,15 @@ class StoryGameScreen(Screen):
             ):
                 self.advance_interlude()
             return
+        if (
+            event.type == pygame.MOUSEBUTTONDOWN
+            and event.button == 1
+            and self.quip_text is not None
+            and self.log_rect.collidepoint(event.pos)
+        ):
+            self.quip_text = None
+            self._pump_quip()
+            return
         for button in self.buttons:
             button.handle_event(event)
         if (
@@ -596,10 +705,56 @@ class StoryGameScreen(Screen):
             if cell is not None:
                 self._place(*cell)
 
+    def _update_item_hover(self):
+        pos = pygame.mouse.get_pos()
+        self._hover_item_desc = ""
+        for player, buttons in (
+            (StoryBattle.PLAYER, self.player_item_buttons),
+            (StoryBattle.ENEMY, self.enemy_item_buttons),
+        ):
+            slots = self.battle.items[player]
+            for slot, button in enumerate(buttons):
+                if button.rect.collidepoint(pos) and slot < len(slots) and slots[slot]:
+                    item = ITEMS_BY_KEY[slots[slot]]
+                    self._hover_item_desc = f"{item.name}: {item.effect}"
+                    return
+
+    def _step_hp_anim(self, now_ms):
+        prev_ms = self._hp_last_ms or now_ms
+        dt = min(0.1, max(0.0, (now_ms - prev_ms) / 1000.0))
+        self._hp_last_ms = now_ms
+        for pid in (StoryBattle.PLAYER, StoryBattle.ENEMY):
+            target = float(self.battle.hp[pid])
+            disp = self._hp_disp.get(pid, target)
+            trail = self._hp_trail.get(pid, target)
+            if target > trail:
+                trail = target
+            speed = max(28.0, abs(target - disp) * 6.5)
+            if disp < target:
+                disp = min(target, disp + speed * dt)
+            elif disp > target:
+                disp = max(target, disp - speed * dt)
+            if now_ms >= self._hp_trail_until.get(pid, 0) and trail > disp:
+                trail = max(disp, trail - max(22.0, (trail - disp) * 4.5) * dt)
+            self._hp_disp[pid] = disp
+            self._hp_trail[pid] = trail
+        self._popups = [p for p in self._popups if now_ms < p["until"]]
+
     def update(self):
         super().update()
-        self._update_quip()
-        self._run_ai_turn()
+        now = pygame.time.get_ticks()
+        self._update_quip(now)
+        self._step_hp_anim(now)
+        self._update_item_hover()
+        if (
+            self._ai_controls(self.battle.current_player)
+            and not self._ai_blocked()
+        ):
+            if self._ai_ready_at == 0:
+                self._ai_ready_at = now + settings.STORY_AI_DELAY_MS
+            if now >= self._ai_ready_at:
+                self._ai_ready_at = 0
+                self._run_ai_turn()
 
     # -- layout ---------------------------------------------------------
     def _layout_item_buttons(self, panel, buttons):
@@ -667,7 +822,7 @@ class StoryGameScreen(Screen):
         header_surf = self._header_font.render(header, True, accent)
         surface.blit(header_surf, (x, y))
         if active:
-            tag = self._small_font.render("TURN", True, settings.BG_DEEP)
+            tag = self._small_font.render("LƯỢT", True, settings.BG_DEEP)
             pill = tag.get_rect(
                 topright=(rect.right - settings.STORY_PANEL_PADDING, y + 2)
             )
@@ -677,41 +832,75 @@ class StoryGameScreen(Screen):
             surface.blit(tag, pill)
         y += self._header_font.get_linesize() + 2
         hp = battle.hp[player]
+        max_hp = max(1, battle.max_hp[player])
+        now_ms = pygame.time.get_ticks()
         hp_surf = self._hp_font.render(
-            f"HP {hp}/{battle.max_hp[player]}", True, settings.TEXT_COLOR
+            f"HP {hp}/{max_hp}", True, settings.TEXT_COLOR
         )
         surface.blit(hp_surf, (x, y))
+        for popup in self._popups:
+            if popup["player"] == player:
+                age = max(0, now_ms - popup["born"])
+                pop_y = y - int(age * 0.018)
+                pop_s = self._small_font.render(popup["text"], True, popup["color"])
+                surface.blit(
+                    pop_s,
+                    pop_s.get_rect(
+                        midright=(rect.right - settings.STORY_PANEL_PADDING, pop_y + 12)
+                    ),
+                )
         y += self._hp_font.get_linesize() + 2
         bars = battle.bars[player]
-        per_bar = battle.hp_per_bar[player]
-        remaining = max(0, hp)
-        bar_values = [0] * bars
+        per_bar = max(1, battle.hp_per_bar[player])
+        disp_remaining = max(0.0, self._hp_disp.get(player, float(hp)))
+        trail_remaining = max(0.0, self._hp_trail.get(player, float(hp)))
+        disp_vals = [0.0] * bars
+        trail_vals = [0.0] * bars
         for bar_index in range(bars - 1, -1, -1):
-            bar_values[bar_index] = min(per_bar, remaining)
-            remaining -= bar_values[bar_index]
-        bar_x = x
+            disp_vals[bar_index] = min(float(per_bar), disp_remaining)
+            disp_remaining -= disp_vals[bar_index]
+            trail_vals[bar_index] = min(float(per_bar), trail_remaining)
+            trail_remaining -= trail_vals[bar_index]
+        shake_x = 0
+        if now_ms < self._hp_shake_until.get(player, 0):
+            shake_x = 3 if (now_ms // 35) % 2 == 0 else -3
+        flash = now_ms < self._hp_flash_until.get(player, 0)
+        bar_x = x + shake_x
         bar_w = rect.width - 2 * settings.STORY_PANEL_PADDING
-        for bar_value in bar_values:
+        import math
+        for disp_val, trail_val in zip(disp_vals, trail_vals):
             bar_rect = pygame.Rect(bar_x, y, bar_w, settings.STORY_BAR_HEIGHT)
             pygame.draw.rect(surface, (24, 30, 50), bar_rect, border_radius=4)
-            ratio = bar_value / max(1, per_bar)
+            t_ratio = max(0.0, min(1.0, trail_val / per_bar))
+            if t_ratio > 0:
+                t_rect = bar_rect.copy()
+                t_rect.width = int(bar_w * t_ratio)
+                pygame.draw.rect(surface, (255, 220, 140), t_rect, border_radius=4)
+            ratio = max(0.0, min(1.0, disp_val / per_bar))
             fill_w = int(bar_w * ratio)
             if fill_w > 0:
                 fill_rect = bar_rect.copy()
                 fill_rect.width = fill_w
-                if ratio > 0.5:
+                if flash:
+                    fill_color = self._hp_flash_color.get(player, (255, 255, 255))
+                elif ratio > 0.5:
                     fill_color = settings.NEON_EMERALD
                 elif ratio > 0.25:
                     fill_color = settings.NEON_AMBER
                 else:
-                    fill_color = settings.NEON_MAGENTA
+                    pulse = 0.5 + 0.5 * math.sin(now_ms * 0.008)
+                    fill_color = (
+                        255,
+                        int(38 + 40 * pulse),
+                        int(90 + 40 * pulse),
+                    )
                 pygame.draw.rect(surface, fill_color, fill_rect, border_radius=4)
             pygame.draw.rect(surface, accent, bar_rect, width=1, border_radius=4)
             y += settings.STORY_BAR_HEIGHT + settings.STORY_BAR_GAP
         if bars > 1:
             phase = 1 if hp > per_bar else 2
             phase_surf = self._small_font.render(
-                f"Phase {phase}/{bars}", True, settings.CAPTION_COLOR
+                f"Giai đoạn {phase}/{bars}", True, settings.CAPTION_COLOR
             )
             surface.blit(phase_surf, (x, y))
             y += phase_surf.get_height() + 2
@@ -724,18 +913,18 @@ class StoryGameScreen(Screen):
         surface.blit(info, (x, y))
         y += self._info_font.get_linesize() + 2
         uses_left = max(0, settings.STORY_ITEM_USES_PER_TURN - battle.item_uses)
-        item_note = "item ready" if uses_left else "item used"
+        item_note = "sẵn sàng" if uses_left else "đã dùng lượt này"
         if battle.items_blocked():
-            item_note = "items blocked"
+            item_note = "đang bị khóa"
         note = self._small_font.render(
-            f"Items: {item_note}", True, settings.CAPTION_COLOR
+            f"Vật phẩm: {item_note}", True, settings.CAPTION_COLOR
         )
         surface.blit(note, (x, y))
         label = self._small_font.render(
-            "ITEMS  (max 1 use per turn)", True, settings.NEON_AMBER
+            "VẬT PHẨM  (tối đa 1 món/lượt)", True, settings.NEON_AMBER
         )
         surface.blit(label, (x, rect.top + settings.STORY_ITEM_LABEL_OFFSET))
-        effects = battle.active_effects(player) or ["No active item effects"]
+        effects = battle.active_effects(player) or ["Không có hiệu ứng"]
         ey = rect.top + settings.STORY_EFFECTS_TOP
         for line in effects[:6]:
             eff = self._small_font.render(line, True, settings.NEON_AMBER)
@@ -745,15 +934,35 @@ class StoryGameScreen(Screen):
             ey += eff.get_height() + settings.STORY_EFFECT_GAP
 
     def _draw_log(self, surface):
+        """Show active hover tooltip, dialogue quip, or recent combat log without covering the board."""
+        active_border = (
+            settings.NEON_AMBER if self.quip_text else settings.NEON_VIOLET
+        )
         pygame.draw.rect(
             surface, (*settings.BG_PANEL, 240), self.log_rect, border_radius=10
         )
         pygame.draw.rect(
-            surface, settings.NEON_VIOLET, self.log_rect, width=1, border_radius=10
+            surface, active_border, self.log_rect, width=2 if self.quip_text else 1, border_radius=10
         )
+        max_w = self.log_rect.width - settings.STORY_END_TURN_WIDTH - 36
+        if self._hover_item_desc:
+            lines = _wrap(self._quip_font, self._hover_item_desc, max_w)[:2]
+            y = self.log_rect.top + 10
+            for line in lines:
+                s = self._quip_font.render(line, True, settings.NEON_CYAN)
+                surface.blit(s, (self.log_rect.left + 14, y))
+                y += self._quip_font.get_linesize() + 2
+            return
+        if self.quip_text:
+            lines = _wrap(self._quip_font, self.quip_text, max_w)[:3]
+            y = self.log_rect.top + 10
+            for line in lines:
+                s = self._quip_font.render(line, True, settings.NEON_AMBER)
+                surface.blit(s, (self.log_rect.left + 14, y))
+                y += self._quip_font.get_linesize() + 2
+            return
         lines = self.battle.log[-settings.STORY_LOG_VISIBLE:]
         y = self.log_rect.top + 8
-        max_w = self.log_rect.width - settings.STORY_END_TURN_WIDTH - 36
         for line in lines:
             text = line
             if self._log_font.size(text)[0] > max_w:
@@ -800,28 +1009,8 @@ class StoryGameScreen(Screen):
         )
 
     def _draw_quip(self, surface):
-        if not self.quip_text:
-            return
-        width, height = surface.get_size()
-        max_w = min(settings.STORY_SCENE_QUIP_WIDTH, width - 80)
-        lines = _wrap(self._quip_font, self.quip_text, max_w - 28)
-        line_h = self._quip_font.get_linesize()
-        panel_h = max(
-            settings.STORY_SCENE_QUIP_HEIGHT, len(lines) * line_h + 22
-        )
-        rect = pygame.Rect(0, 0, max_w, panel_h)
-        rect.center = (width // 2, self.board.rect.bottom - panel_h // 2 - 12)
-        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
-        pygame.draw.rect(panel, (*settings.BG_PANEL, 238), panel.get_rect(), border_radius=10)
-        pygame.draw.rect(
-            panel, settings.NEON_AMBER, panel.get_rect(), width=2, border_radius=10
-        )
-        y = 10
-        for line in lines:
-            rendered = self._quip_font.render(line, True, settings.TEXT_COLOR)
-            panel.blit(rendered, (14, y))
-            y += line_h
-        surface.blit(panel, rect.topleft)
+        # Quips now render cleanly inside the bottom log bar so they never hide board stones.
+        return
 
     def _draw_interlude(self, surface):
         if self._interlude is None:
@@ -846,6 +1035,10 @@ class StoryGameScreen(Screen):
             rendered = self._interlude_font.render(line, True, settings.TEXT_COLOR)
             surface.blit(rendered, (rect.left + 32, y))
             y += line_h
+        total = len(self._interlude["lines"])
+        idx = self._interlude_index + 1
+        counter = self._hint_font.render(f"{idx}/{total}", True, settings.CAPTION_COLOR)
+        surface.blit(counter, (rect.left + 28, rect.bottom - 38))
         hint = self._hint_font.render(
             "Space / Enter / Click để tiếp tục", True, settings.CAPTION_COLOR
         )
@@ -865,17 +1058,20 @@ class StoryGameScreen(Screen):
             self.stage["name"], True, accent
         )
         surface.blit(title, title.get_rect(midtop=(width // 2, 16)))
-        opponent_text = (
-            "AI opponent" if settings.STORY_AI_ENABLED else "local 2 players"
-        )
+        if self.battle.is_over:
+            sub_text = "Trận đấu kết thúc"
+        elif self.battle.current_player == StoryBattle.PLAYER:
+            sub_text = "Lượt của bạn"
+        else:
+            sub_text = f"Lượt của {self.stage['name']}"
         subtitle = self._small_font.render(
-            f"Normal rule  |  {opponent_text}  |  items enabled",
+            sub_text,
             True,
             settings.CAPTION_COLOR,
         )
-        surface.blit(subtitle, subtitle.get_rect(midtop=(width // 2, 46)))
+        surface.blit(subtitle, subtitle.get_rect(midtop=(width // 2, 48)))
         self._draw_panel(
-            surface, self.left_panel, StoryBattle.PLAYER, "PLAYER (X)"
+            surface, self.left_panel, StoryBattle.PLAYER, "BẠN (X)"
         )
         self._draw_panel(
             surface,

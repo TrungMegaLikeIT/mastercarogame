@@ -11,14 +11,12 @@ GUIDE_LINES = (
     "Luật thường: xếp 5 quân liên tiếp (ngang, dọc, chéo) tạo Hàng 5, gây "
     "sát thương = DMG cơ bản + Combo hiện tại rồi xóa hàng đó. Không tạo được "
     "hàng trong lượt thì Combo về 0.",
-    "Mỗi bên có 3 ô item, mỗi lượt dùng tối đa 1 món. Item có hiệu ứng thật: "
-    "Cookie hồi 5, Táo hồi 7, Kem hồi 10; Táo thối gây 4 (80% thêm 2); "
-    "Calculus test gây 10 cho cả hai; MU Jersey gây 20 ngẫu nhiên; Shield đỡ "
-    "đòn kế tiếp; Holy water giảm 2 sát thương; Calculator xóa 1 quân; Lock "
-    "khóa nước đi; Dark lock bỏ cả lượt; Chocolate bar xóa mọi hiệu ứng và "
-    "khóa item cả hai bên.",
-    "Cheat sheet bị động cứu chết một lần (HP về 1, hoặc 30 trong trận cuối). "
-    "Hết nước đi thì chịu 2 x DMG đối phương và xóa bàn.",
+    "Mỗi bên có 3 ô item, mỗi lượt dùng tối đa 1 món: Cookie (+5), Táo (+7), "
+    "Kem (+10), Táo thối (4, 80% +2), Calculus (10 cả hai), MU Jersey (20 ngẫu "
+    "nhiên), Shield, Holy water (-2 dmg), Calculator (xóa 1 ô), Lock, Dark lock "
+    "(chỉ boss cuối), Chocolate bar (chỉ boss cuối Phase 2 / chế độ tự do).",
+    "Ban đầu bạn có đồ hồi máu, Bad apple và Holy water; đối thủ thường chỉ "
+    "dùng item bạn đã mở khóa. Cheat sheet bị động cứu chết 1 lần.",
     "Bạn là X (người chơi), đối thủ là O (người chơi thứ hai ngồi cùng máy). "
     "Thắng trận để đi tiếp câu chuyện. Thua có thể Thử lại; riêng Trung Phase "
     "1 có checkpoint và lựa chọn khi Tờ phao rách.",

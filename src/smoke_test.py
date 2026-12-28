@@ -926,6 +926,8 @@ def main():
     assert "Trả lời Trung" in scene.line_text
     assert len(scene.choice_buttons) == 2
     assert scene.choice_buttons[0].enabled and scene.choice_buttons[1].enabled
+    assert "+1 Sợi dây" not in scene.choice_buttons[0].text
+    assert "+1 Gắn kết" not in scene.choice_buttons[1].text
     click(app, scene.choice_buttons[0].rect.center)
     assert storyProgress.load()["threads"] == 1
 
@@ -979,6 +981,7 @@ def main():
     assert app.state == ScreenState.STORY and app.dialog is None
     assert story.continue_button.enabled and story.restart_button.enabled
     assert "1/12" in story.guide_panel.lines[-1]
+    assert "Sợi dây" not in story.guide_panel.lines[-1]  # hidden stat stays hidden on hub
     press(pygame.K_ESCAPE)
     app.step()
     assert app.state == ScreenState.START
@@ -1000,7 +1003,8 @@ def main():
     assert app.state == ScreenState.STORY_SCENE
     assert scene.vm.threads == 0
     assert "tutorial_khoa" in storyProgress.load()["completed"]
-    assert "Nền đen" in scene.line_text
+    assert "Nền đen" not in scene.line_text  # stage directions stay hidden
+    assert scene.line_text == "Thứ Hai, 19:02"
 
     # --- StoryBattle campaign stats, engine features and quips -----------
     assert settings.STORY_BATTLE_ORDER == (
@@ -1090,9 +1094,19 @@ def main():
     assert len(sg.quip_table) > len(storyData.STORY_QUIPS["tra_sua"])
     assert sg._fire_quip("open") is False
     b = sg.battle
+    # Act 1 normal enemy respects the player's unlocked Story item pool (no Lock yet).
+    assert all(
+        item is None or item in settings.STORY_INITIAL_ITEMS
+        for item in b.items[O]
+    )
+    assert all(
+        item is None or item in settings.STORY_INITIAL_ITEMS
+        for item in b.items[X]
+    )
     assert b.place(0, 0) is True
     assert b.current_player == O
-    sg._use_item(O, 2)  # Tra sữa enemy starts with Lock
+    give_items(b, O, ["cookie", "apple", "lock"])
+    sg._use_item(O, 2)  # verify enemy_item:lock quip fires once
     assert "enemy_item:lock" in sg._quip_seen
     assert sg._fire_quip("enemy_item:lock") is False
     sg.start_battle("tra_sua")
@@ -1193,7 +1207,8 @@ def main():
     assert app.dialog is None
     assert app.state == ScreenState.STORY_SCENE
     loaded = storyProgress.load()
-    assert loaded["pc"] == loaded["checkpoint"]["pc"] + 1
+    assert loaded["pc"] >= loaded["checkpoint"]["pc"] + 1
+    assert "Trận này, cuốn sổ quyết định" in scene.line_text
     assert loaded["flags"]["cheat_sheet"] is True
     assert loaded["threads"] == 3
     assert scene.ending_name is None
@@ -1255,7 +1270,8 @@ def main():
     click(app, scene.action_buttons[0].rect.center)
     assert app.state == ScreenState.STORY_SCENE
     loaded = storyProgress.load()
-    assert loaded["pc"] == loaded["checkpoint"]["pc"] + 1
+    assert loaded["pc"] >= loaded["checkpoint"]["pc"] + 1
+    assert "Trận này, cuốn sổ quyết định" in scene.line_text
     assert loaded["flags"]["cheat_sheet"] is True
     assert scene.ending_name is None
 
@@ -2066,6 +2082,8 @@ def main():
             return dict(self.action)
 
     old_ai_enabled = settings.STORY_AI_ENABLED
+    old_ai_delay = settings.STORY_AI_DELAY_MS
+    settings.STORY_AI_DELAY_MS = 0
     assert old_ai_enabled is True
     app.flow.enter_story_battle("tra_sua")
     assert app.state == ScreenState.STORY_GAME
@@ -2152,6 +2170,7 @@ def main():
         assert sg.battle.current_player == X
     finally:
         settings.STORY_AI_ENABLED = old_ai_enabled
+        settings.STORY_AI_DELAY_MS = old_ai_delay
         sg.opponent = None
         sg.start_battle("tutorial_khoa")
     # --- Post-game evaluation, resign, secure saves and AI advisors -------
