@@ -18,9 +18,21 @@ class StoryBattle:
     PLAYER = Board.PLAYER_X
     ENEMY = Board.PLAYER_O
 
-    def __init__(self, board, stage, rng=None, player_hp=None, player_damage=None):
+    def __init__(
+        self,
+        board,
+        stage,
+        rng=None,
+        player_hp=None,
+        player_damage=None,
+        unlocked_items=None,
+        stage_key=None,
+    ):
         self.board = board
         self.stage = stage
+        self.stage_key = stage_key
+        self._strict_story_items = unlocked_items is not None
+        self._story_pool = self._build_story_pool(unlocked_items)
         self.rng = rng if rng is not None else random.Random()
         if player_hp is None:
             player_hp = int(stage.get("player_hp", settings.STORY_PLAYER_HP))
@@ -77,10 +89,36 @@ class StoryBattle:
         self.events = []
         return events
 
+    def _build_story_pool(self, unlocked_items):
+        if unlocked_items is None:
+            return None
+        pool = set(settings.STORY_INITIAL_ITEMS) | set(unlocked_items)
+        pool.discard("dark_lock")
+        pool.discard("chocolate_bar")
+        return tuple(sorted(pool))
+
     def _starting_items(self, key):
         if key in self.stage:
-            return [item for item in self.stage[key]][: settings.STORY_ITEM_SLOTS]
-        return roll_starting_items(self.rng, story=True)
+            items = list(self.stage[key])[: settings.STORY_ITEM_SLOTS]
+            # In Story Mode, normal enemies only hold items the player has unlocked.
+            if (
+                key == "enemy_items"
+                and self._story_pool is not None
+                and self.stage_key in settings.STORY_NORMAL_BATTLES
+            ):
+                allowed = set(self._story_pool)
+                filtered = [item for item in items if item in allowed]
+                while len(filtered) < settings.STORY_ITEM_SLOTS:
+                    filtered.append(
+                        roll_starting_items(
+                            self.rng, count=1, story=True, pool=self._story_pool
+                        )[0]
+                    )
+                return filtered
+            return items
+        return roll_starting_items(
+            self.rng, story=True, pool=self._story_pool
+        )
 
     # -- setup / helpers ------------------------------------------------
     def _configure_board(self):
@@ -134,6 +172,11 @@ class StoryBattle:
         key = slots[slot]
         if key is None:
             return False
+        if self._strict_story_items and player == self.PLAYER:
+            if key == "dark_lock":
+                return False
+            if key == "chocolate_bar" and not self.stage.get("allow_chocolate_bar"):
+                return False
         return not ITEMS_BY_KEY[key].passive
 
     # -- turn lifecycle -------------------------------------------------

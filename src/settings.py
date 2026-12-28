@@ -351,15 +351,32 @@ STORY_BATTLES = {
         ),
     },
 }
+STORY_NORMAL_BATTLES = (
+    "tra_sua", "cu_dem", "giu_cho", "deadline", "thu_thu", "hoc_bong",
+)
+STORY_SPEAKER_COLORS = {
+    "TRUNG": NEON_MAGENTA,
+    "KHOA": NEON_AMBER,
+    "HUY": (255, 108, 74),
+    "QUANG": NEON_VIOLET,
+    "ĐỨC": NEON_CYAN,
+    "KIỆT": (140, 200, 255),
+    "BẠN": NEON_EMERALD,
+    "HỆ THỐNG": NEON_AMBER,
+}
 STORY_BATTLE_ORDER = tuple(STORY_BATTLES.keys())
 STORY_LOW_HP_RATIO = 0.3
 STORY_BOARD_FULL_RATIO = 0.8
 STORY_PLAYER_HP = 100
 STORY_PLAYER_DAMAGE = 10
+STORY_INITIAL_ITEMS = (
+    "cookie", "apple", "ice_cream", "bad_apple", "holy_water",
+)
 STORY_ITEM_SLOTS = 3
 STORY_ITEM_USES_PER_TURN = 1
 STORY_DROP_INTERVAL_TURNS = 3
 STORY_DROP_ENABLED = False
+STORY_AI_DELAY_MS = 420
 STORY_PENALTY_MULTIPLIER = 2
 STORY_HOLY_WATER_REDUCTION = 2
 STORY_CHEAT_SHEET_HP = 1

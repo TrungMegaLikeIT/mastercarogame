@@ -60,31 +60,46 @@ OTHER_ITEMS = (
 )
 
 
-def roll_item(rng=None, story=True):
+def roll_item(rng=None, story=True, pool=None):
     """Roll one item using the Epic/Heal/Other drop weights from settings."""
     rng = rng or random
-    groups = (
-        ("epic", EPIC_ITEMS),
-        ("heal", HEAL_ITEMS),
-        (
-            "other",
-            OTHER_ITEMS if story else tuple(k for k in OTHER_ITEMS if k != "dark_lock"),
-        ),
-    )
+    if pool is not None:
+        allowed = set(pool)
+        epic = tuple(k for k in EPIC_ITEMS if k in allowed)
+        heal = tuple(k for k in HEAL_ITEMS if k in allowed)
+        other = tuple(k for k in OTHER_ITEMS if k in allowed)
+    else:
+        # Story Mode random drops never grant final-boss-exclusive Dark lock
+        # or Phase-2-only Chocolate bar.
+        epic = (
+            tuple(k for k in EPIC_ITEMS if k != "chocolate_bar")
+            if story else EPIC_ITEMS
+        )
+        heal = HEAL_ITEMS
+        other = tuple(k for k in OTHER_ITEMS if k != "dark_lock")
+
+    groups = [
+        (name, items)
+        for name, items in (("epic", epic), ("heal", heal), ("other", other))
+        if items
+    ]
+    if not groups:
+        return rng.choice(HEAL_ITEMS)
+
     weights = settings.STORY_DROP_WEIGHTS
     total = sum(weights[name] for name, _ in groups)
     roll = rng.random() * total
     picked = groups[-1][1]
-    for name, pool in groups:
+    for name, items in groups:
         weight = weights[name]
         if roll < weight:
-            picked = pool
+            picked = items
             break
         roll -= weight
     return rng.choice(picked)
 
 
-def roll_starting_items(rng=None, count=None, story=True):
+def roll_starting_items(rng=None, count=None, story=True, pool=None):
     """Fill independent item slots with random drops (duplicates allowed)."""
     count = settings.STORY_ITEM_SLOTS if count is None else count
-    return [roll_item(rng, story=story) for _ in range(count)]
+    return [roll_item(rng, story=story, pool=pool) for _ in range(count)]

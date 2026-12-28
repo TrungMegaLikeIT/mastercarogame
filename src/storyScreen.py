@@ -94,8 +94,7 @@ class StoryScreen(Screen):
         unlocked = len(progress["unlocked_items"])
         status = (
             f"Tiến độ: đã thắng {completed}/{total} trận  |  "
-            f"Sợi dây: {progress['threads']}  |  Ending: {endings}  |  "
-            f"Item đã mở khóa: {unlocked}"
+            f"Ending: {endings}  |  Item đã mở khóa: {unlocked}"
         )
         lines = SUMMARY_LINES + (status,)
         if self.guide_panel.lines != lines:
