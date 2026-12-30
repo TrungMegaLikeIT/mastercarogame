@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EngBoost AI — Phần mềm ôn tiếng Anh tích hợp AI</title>
+  <meta name="description" content="Phần mềm ôn tiếng Anh THPT, TOEIC, IELTS tích hợp AI. Chấm chữa bài Writing chi tiết, giải thích đề trắc nghiệm từng câu và lộ trình học từ vựng thông minh." />
+  <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="EngBoost AI">
+        <img src="assets/logo.jpg" alt="EngBoost AI Logo" class="brand-logo" />
+        <span class="brand-name">EngBoost <span>AI</span></span>
+      </a>
+
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a href="#phuong-phap">Phương pháp</a>
+        <a href="#bang-gia">Bảng giá</a>
+        <a href="#yeu-cau-mua">Đăng ký mua</a>
+        <a href="#lien-he">Liên hệ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a href="#yeu-cau-mua" class="btn btn-primary btn-sm">Gửi yêu cầu mua</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section: Asymmetric Split on Trustworthy Royal-Blue Gradient -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">NỀN TẢNG ÔN THI TIẾNG ANH • THPT • TOEIC • IELTS</p>
+          <h1>Ôn tiếng Anh có hệ thống.<br />Chấm chữa chi tiết bằng AI.</h1>
+          <p class="hero-lead">
+            Thay vì làm đề rồi tự đoán vì sao sai, EngBoost AI phân tích từng lỗi ngữ pháp, nâng cấp câu viết Writing theo thang điểm chuẩn và tự động sắp xếp lịch ôn từ vựng theo trí nhớ của riêng bạn.
+          </p>
+
+          <div class="hero-cta">
+            <a href="#yeu-cau-mua" class="btn btn-white">Gửi yêu cầu mua ngay</a>
+            <a href="#" class="btn btn-ghost-light" data-contact="zalo" target="_blank" rel="noopener">
+              Nhắn Zalo tư vấn
+            </a>
+          </div>
+
+          <dl class="hero-metrics">
+            <div class="metric-item">
+              <dt>Thời gian chấm chữa</dt>
+              <dd>&lt; 15 giây / bài</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Chuẩn đầu ra</dt>
+              <dd>THPT • TOEIC • IELTS</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Hỗ trợ trực tiếp</dt>
+              <dd>Zalo &amp; Fanpage</dd>
+            </div>
+          </dl>
+        </div>
+
+        <!-- Interactive Real-UI Demo Preview -->
+        <div class="hero-demo" aria-label="Bản xem trước giao diện phần mềm">
+          <div class="demo-bar">
+            <div class="demo-tabs" role="tablist">
+              <button type="button" class="demo-tab is-active" role="tab" aria-selected="true" data-demo-tab="writing">
+                Chấm chữa Writing AI
+              </button>
+              <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo-tab="quiz">
+                Giải thích đề trắc nghiệm
+              </button>
+            </div>
+            <span class="demo-status">Mô phỏng trực tiếp</span>
+          </div>
+
+          <!-- Panel 1: Writing Correction -->
+          <div class="demo-panel is-active" data-demo-panel="writing">
+            <div class="demo-meta">
+              <span>IELTS Writing Task 2 • Chủ đề Education</span>
+              <strong class="score-tag">Ước lượng: 6.5 → 7.5</strong>
+            </div>
+
+            <div class="demo-block">
+              <span class="block-label">Bài viết của học viên</span>
+              <p class="sample-text">
+                In modern society, <del>many peoples think</del> <ins>many people argue</ins> that learning online is <del>more better</del> <ins>far more effective</ins> than studying in traditional classrooms.
+              </p>
+            </div>
+
+            <div class="demo-feedback">
+              <div class="feedback-row">
+                <span class="tag-err">Ngữ pháp</span>
+                <p><strong>many peoples → many people</strong>: "people" đã là danh từ số nhiều, không thêm "s". Tránh lặp cấu trúc so sánh hơn "more better".</p>
+              </div>
+              <div class="feedback-row">
+                <span class="tag-up">Nâng cấp từ vựng</span>
+                <p>Thay <em>"think"</em> bằng <strong>"argue / contend"</strong> và <em>"better"</em> bằng <strong>"far more effective"</strong> để tăng điểm Lexical Resource.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 2: Quiz Explanation -->
+          <div class="demo-panel" data-demo-panel="quiz">
+            <div class="demo-meta">
+              <span>Đề luyện thi THPT • Câu 18 / 50</span>
+              <strong class="score-tag">Đáp án đúng: C</strong>
+            </div>
+
+            <div class="demo-block">
+              <span class="block-label">Câu hỏi</span>
+              <p class="sample-text">
+                Had she prepared more thoroughly for the interview, she ______ the scholarship last month.
+              </p>
+              <div class="quiz-options">
+                <span class="opt">A. will receive</span>
+                <span class="opt opt-wrong">B. would receive</span>
+                <span class="opt opt-correct">C. would have received</span>
+                <span class="opt">D. received</span>
+              </div>
+            </div>
+
+            <div class="demo-feedback">
+              <div class="feedback-row">
+                <span class="tag-up">Giải thích AI</span>
+                <p>Đảo ngữ câu điều kiện loại 3 (<strong>Had + S + V3/ed</strong>) diễn tả giả thiết trái quá khứ (<em>last month</em>) → mệnh đề chính dùng <strong>would have + V3/ed</strong>.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editorial Feature Walkthrough (Clean Hairline Rows, No Boxy Clutter) -->
+    <section class="section section-light" id="phuong-phap">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow eyebrow-dark">CẤU TRÚC HỌC TẬP</p>
+          <h2>Tập trung vào đúng 3 việc giúp tăng điểm nhanh nhất</h2>
+          <p class="section-desc">
+            Thiết kế tối giản để người học không bị ngợp. Mở trình duyệt trên máy tính hoặc điện thoại là vào học ngay, không cần cài đặt phức tạp.
+          </p>
+        </div>
+
+        <ol class="feature-list">
+          <li class="feature-row">
+            <div class="feature-index">01</div>
+            <div class="feature-title">
+              <h3>Chấm &amp; chữa bài viết như gia sư 1–1</h3>
+              <p>Phân tích rõ lỗi sai ngữ pháp, lỗi dùng từ và gợi ý cách diễn đạt tự nhiên hơn theo đúng chuẩn chấm điểm IELTS, TOEIC hoặc bài luận THPT.</p>
+            </div>
+            <div class="feature-detail">
+              <ul class="clean-list">
+                <li>Chỉ rõ vị trí sai ngay trên từng câu</li>
+                <li>Gợi ý bản viết lại nâng cấp band điểm</li>
+                <li>Lưu lịch sử bài viết để theo dõi tiến bộ</li>
+              </ul>
+            </div>
+          </li>
+
+          <li class="feature-row">
+            <div class="feature-index">02</div>
+            <div class="feature-title">
+              <h3>Luyện đề có giải thích sâu từng lựa chọn</h3>
+              <p>Mỗi câu trắc nghiệm không chỉ hiện đáp án đúng mà còn giải thích vì sao 3 đáp án còn lại sai, kèm công thức ngữ pháp trọng tâm.</p>
+            </div>
+            <div class="feature-detail">
+              <ul class="clean-list">
+                <li>Bấm giờ làm bài như thi thật</li>
+                <li>Tự động gom nhóm các dạng câu bạn hay sai</li>
+                <li>Sinh thêm bài tập củng cố đúng lỗ hổng kiến thức</li>
+              </ul>
+            </div>
+          </li>
+
+          <li class="feature-row">
+            <div class="feature-index">03</div>
+            <div class="feature-title">
+              <h3>Ôn từ vựng lặp lại ngắt quãng (SRS)</h3>
+              <p>Hệ thống tự nhắc ôn lại từ vựng ngay trước thời điểm bạn sắp quên, kèm ví dụ thực tế theo ngữ cảnh thi cử để nhớ lâu thay vì học vẹt.</p>
+            </div>
+            <div class="feature-detail">
+              <ul class="clean-list">
+                <li>Chỉ mất 10–15 phút ôn tập mỗi ngày</li>
+                <li>Tách bộ từ theo chủ đề THPT, TOEIC, IELTS</li>
+                <li>Dùng đồng bộ trên cả điện thoại và laptop</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Architectural Pricing Band -->
+    <section class="section section-tinted" id="bang-gia">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow eyebrow-dark">BẢNG GIÁ MINH BẠCH</p>
+          <h2>Chọn gói phù hợp với mục tiêu ôn thi của bạn</h2>
+          <p class="section-desc">
+            Không tự động gia hạn ẩn. Bạn gửi yêu cầu mua, nhận tư vấn &amp; kích hoạt tài khoản trực tiếp qua Zalo hoặc Fanpage.
+          </p>
+        </div>
+
+        <div class="pricing-grid">
+          <!-- Plan 1 -->
+          <article class="plan-col">
+            <div class="plan-head">
+              <span class="plan-label">Cơ bản</span>
+              <h3>Gói Tự Ôn Tiêu Chuẩn</h3>
+              <p class="plan-price"><strong>99.000đ</strong><span>/ tháng</span></p>
+              <p class="plan-sub">Phù hợp học sinh, sinh viên cần luyện đề đều đặn và củng cố từ vựng nền tảng.</p>
+            </div>
+            <ul class="plan-features">
+              <li>Toàn bộ kho đề luyện THPT, TOEIC cơ bản</li>
+              <li>Hệ thống ôn từ vựng lặp lại ngắt quãng (SRS)</li>
+              <li>30 lượt giải thích &amp; chữa câu bằng AI / tháng</li>
+              <li>Hỗ trợ kỹ thuật qua Zalo &amp; Fanpage</li>
+            </ul>
+            <button type="button" class="btn btn-outline-dark btn-full" data-select-plan="Gói Tự Ôn Tiêu Chuẩn — 99.000đ/tháng">
+              Chọn gói Cơ bản
+            </button>
+          </article>
+
+          <!-- Plan 2 (Featured with Royal-Blue Gradient Accent) -->
+          <article class="plan-col plan-featured">
+            <div class="plan-head">
+              <span class="plan-label plan-label-accent">Khuyên dùng</span>
+              <h3>Gói Pro Chấm Chữa AI</h3>
+              <p class="plan-price"><strong>199.000đ</strong><span>/ tháng</span></p>
+              <p class="plan-sub">Dành cho người cần tăng điểm nhanh, luyện Writing chuyên sâu và sửa lỗi 1–1 cùng AI.</p>
+            </div>
+            <ul class="plan-features">
+              <li>Mở khóa toàn bộ kho đề THPT • TOEIC • IELTS</li>
+              <li>120 lượt chấm chữa Writing &amp; giải thích AI / tháng</li>
+              <li>Tự động tạo bài tập riêng theo lỗi sai cá nhân</li>
+              <li>Ưu tiên hỗ trợ &amp; cấp tài khoản trong 5 phút qua Zalo</li>
+            </ul>
+            <button type="button" class="btn btn-white btn-full" data-select-plan="Gói Pro Chấm Chữa AI — 199.000đ/tháng">
+              Chọn gói Pro AI
+            </button>
+          </article>
+
+          <!-- Plan 3 -->
+          <article class="plan-col">
+            <div class="plan-head">
+              <span class="plan-label">Tiết kiệm 17%</span>
+              <h3>Gói Ôn Thi 3 Tháng Pro</h3>
+              <p class="plan-price"><strong>499.000đ</strong><span>/ 3 tháng</span></p>
+              <p class="plan-sub">Trọn kỳ nước rút ôn thi học kỳ, tốt nghiệp THPT hoặc chuẩn bị thi chứng chỉ.</p>
+            </div>
+            <ul class="plan-features">
+              <li>Đầy đủ quyền lợi của Gói Pro Chấm Chữa AI</li>
+              <li>360 lượt chấm chữa Writing &amp; giải thích AI</li>
+              <li>Tặng bộ tài liệu tổng hợp ngữ pháp trọng tâm PDF</li>
+              <li>Hỗ trợ 1–1 xuyên suốt quá trình ôn thi qua Zalo</li>
+            </ul>
+            <button type="button" class="btn btn-outline-dark btn-full" data-select-plan="Gói Ôn Thi 3 Tháng Pro — 499.000đ/3 tháng">
+              Chọn gói 3 Tháng
+            </button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Purchase Request Section -->
+    <section class="section section-light" id="yeu-cau-mua">
+      <div class="container request-grid">
+        <div class="request-info">
+          <p class="eyebrow eyebrow-dark">REQUEST MUA &amp; KÍCH HOẠT</p>
+          <h2>Gửi yêu cầu mua phần mềm</h2>
+          <p class="section-desc">
+            Điền thông tin ngắn bên cạnh để tạo mã yêu cầu. Hệ thống sẽ tạo sẵn nội dung đơn hàng để bạn gửi trực tiếp qua <strong>Zalo</strong> hoặc <strong>Fanpage</strong> — không cần nghe điện thoại, kích hoạt nhanh trong vài phút.
+          </p>
+
+          <div class="steps-inline">
+            <div class="step-item">
+              <span>1</span>
+              <div>
+                <strong>Điền form yêu cầu</strong>
+                <p>Chọn gói học và mục tiêu ôn thi phù hợp.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span>2</span>
+              <div>
+                <strong>Xác nhận qua Zalo / Fanpage</strong>
+                <p>Nhận hướng dẫn chuyển khoản minh bạch, không gọi làm phiền.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span>3</span>
+              <div>
+                <strong>Nhận tài khoản &amp; học ngay</strong>
+                <p>Đăng nhập trực tiếp trên trình duyệt điện thoại hoặc máy tính.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="request-panel">
+          <form id="purchaseForm" class="purchase-form" novalidate>
+            <div class="form-group">
+              <label for="buyerName">Họ và tên <span class="req">*</span></label>
+              <input type="text" id="buyerName" name="buyerName" placeholder="Ví dụ: Nguyễn Minh Anh" required />
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="buyerZalo">Số Zalo / Facebook nhận tài khoản <span class="req">*</span></label>
+                <input type="text" id="buyerZalo" name="buyerZalo" placeholder="Nhập SĐT Zalo hoặc tên FB" required />
+              </div>
+
+              <div class="form-group">
+                <label for="buyerGoal">Mục tiêu ôn thi</label>
+                <select id="buyerGoal" name="buyerGoal">
+                  <option value="Ôn thi THPT Quốc Gia">Ôn thi THPT Quốc Gia</option>
+                  <option value="Luyện thi TOEIC">Luyện thi TOEIC</option>
+                  <option value="Luyện thi IELTS">Luyện thi IELTS</option>
+                  <option value="Củng cố ngữ pháp &amp; từ vựng nền tảng">Củng cố nền tảng / mất gốc</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="buyerPlan">Gói muốn đăng ký <span class="req">*</span></label>
+              <select id="buyerPlan" name="buyerPlan">
+                <option value="Gói Pro Chấm Chữa AI — 199.000đ/tháng">Gói Pro Chấm Chữa AI — 199.000đ/tháng</option>
+                <option value="Gói Tự Ôn Tiêu Chuẩn — 99.000đ/tháng">Gói Tự Ôn Tiêu Chuẩn — 99.000đ/tháng</option>
+                <option value="Gói Ôn Thi 3 Tháng Pro — 499.000đ/3 tháng">Gói Ôn Thi 3 Tháng Pro — 499.000đ/3 tháng</option>
+                <option value="Cần tư vấn chọn gói phù hợp">Cần tư vấn chọn gói phù hợp</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="buyerNote">Ghi chú thêm (không bắt buộc)</label>
+              <textarea id="buyerNote" name="buyerNote" rows="2" placeholder="Ví dụ: Mình muốn dùng thử trước hoặc cần tập trung phần Writing..."></textarea>
+            </div>
+
+            <p class="form-error" id="formError" role="alert" hidden></p>
+
+            <button type="submit" class="btn btn-primary btn-full btn-lg">
+              Tạo yêu cầu mua ngay
+            </button>
+            <p class="form-hint">Chỉ hỗ trợ qua tin nhắn Zalo &amp; Fanpage — cam kết không gọi điện làm phiền.</p>
+          </form>
+
+          <!-- Confirmation State after Submit -->
+          <div id="requestSuccess" class="request-success" hidden>
+            <div class="success-head">
+              <span class="success-badge">Đã tạo yêu cầu</span>
+              <h3>Mã đơn: <span id="orderCode">EB-0000</span></h3>
+              <p>Bấm nút bên dưới để gửi nội dung đơn hàng sang Zalo hoặc Fanpage để được kích hoạt ngay.</p>
+            </div>
+
+            <pre class="order-summary" id="orderSummary"></pre>
+
+            <div class="success-actions">
+              <a href="#" id="sendZaloBtn" class="btn btn-primary btn-full" target="_blank" rel="noopener">
+                Copy &amp; Gửi qua Zalo ngay
+              </a>
+              <a href="#" id="sendFanpageBtn" class="btn btn-outline-dark btn-full" target="_blank" rel="noopener">
+                Copy &amp; Gửi qua Fanpage
+              </a>
+            </div>
+
+            <div class="success-footer">
+              <button type="button" id="copySummaryBtn" class="link-btn">Sao chép nội dung đơn</button>
+              <button type="button" id="newRequestBtn" class="link-btn">Tạo yêu cầu khác</button>
+            </div>
+            <p class="copy-toast" id="copyToast" hidden>Đã sao chép nội dung đơn — bạn chỉ cần dán vào khung chat!</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Clean Dark Footer with Zalo & Fanpage Contact -->
+  <footer class="site-footer" id="lien-he">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <div class="brand">
+          <img src="assets/logo.jpg" alt="EngBoost AI" class="brand-logo" />
+          <span class="brand-name brand-name-light">EngBoost <span>AI</span></span>
+        </div>
+        <p>Phần mềm ôn tiếng Anh tích hợp AI dành cho người Việt. Học rõ ràng, chấm chữa chi tiết, tiết kiệm thời gian ôn thi mỗi ngày.</p>
+      </div>
+
+      <div class="footer-contact">
+        <h4>Liên hệ hỗ trợ (Chỉ nhận tin nhắn)</h4>
+        <div class="contact-links">
+          <a href="#" class="contact-link" data-contact="zalo" target="_blank" rel="noopener">
+            <span class="contact-tag">Zalo</span>
+            <span data-contact-label="zalo">Nhắn tin qua Zalo hỗ trợ</span>
+          </a>
+          <a href="#" class="contact-link" data-contact="fanpage" target="_blank" rel="noopener">
+            <span class="contact-tag">Facebook</span>
+            <span data-contact-label="fanpage">Fanpage EngBoost AI</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="container footer-bottom">
+      <p>© 2026 EngBoost AI. Hoạt động trực tuyến 24/7.</p>
+      <a href="#top">Lên đầu trang ↑</a>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
