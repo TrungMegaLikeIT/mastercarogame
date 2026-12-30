@@ -280,8 +280,16 @@ class GameScreen(Screen):
         session = self.flow.session
         is_vs_bot = session is not None and session.mode == PlayMode.COMPUTER
         if is_vs_bot:
-            if self.active_bot is None:
-                self.set_bot(default_bot_for_rule(board.rule.key))
+            if self.active_bot is None or self.active_bot.rule_key != board.rule.key:
+                from botRoster import bot_by_id
+
+                bot_id = getattr(session, "bot_id", None)
+                bot = bot_by_id(bot_id, rule_key=board.rule.key)
+                if session is not None:
+                    session.bot_id = bot.bot_id
+                self.set_bot(bot)
+            elif session is not None and not getattr(session, "bot_id", None):
+                session.bot_id = self.active_bot.bot_id
             if board.is_over and self.active_bot is not None:
                 if board.status == Board.STATUS_O_WINS:
                     line = self._dialogue_ctrl.on_game_over(self.active_bot, "bot_win")

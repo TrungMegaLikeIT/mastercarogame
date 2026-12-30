@@ -131,6 +131,8 @@ def resolve_checkpoint_path(path):
         Path.cwd() / raw,
         here / raw,
         here.parent / raw,
+        here.parent / "models" / raw,
+        Path.cwd() / "models" / raw,
     ]
     for candidate in candidates:
         if candidate.is_file():

@@ -5,7 +5,7 @@ import pygame
 
 import assets
 import settings
-from botRoster import list_bots
+from botRoster import bots_for_rule, list_bots
 from Button import Button
 from screen import Screen
 
@@ -17,19 +17,25 @@ class _BotCardGrid(pygame.sprite.Sprite):
     CARD_H = 320
     GAP = 24
 
-    def __init__(self, on_choose):
+    def __init__(self, on_choose, rule_key=None):
         super().__init__()
         self.on_choose = on_choose
-        self.bots = list_bots()
+        self.rule_key = rule_key
+        self.bots = []
         self._hover = -1
         self._glow = []
         self._portrait_cache = {}
         self.image = pygame.Surface((1, 1), pygame.SRCALPHA)
         self.rect = self.image.get_rect()
-        self.reload()
+        self.reload(rule_key)
 
-    def reload(self):
-        self.bots = list_bots()
+    def reload(self, rule_key=None):
+        if rule_key is not None:
+            self.rule_key = rule_key
+        if self.rule_key:
+            self.bots = bots_for_rule(self.rule_key)
+        else:
+            self.bots = list_bots()
         self._glow = [0.0] * len(self.bots)
         self._hover = -1
         self._redraw()
@@ -188,8 +194,10 @@ class BotScreen(Screen):
         self.subtitle_font = assets.font(16, unicode=True)
         self.sprites.add(self.cards, self.add_button, self.back_button)
 
-    def refresh(self):
-        self.cards.reload()
+    def refresh(self, rule_key=None):
+        if rule_key is None:
+            rule_key = getattr(self.flow, "bot_rule_key", None)
+        self.cards.reload(rule_key)
         self._laid_out_size = None
 
     def arrange(self, surface):
@@ -200,10 +208,12 @@ class BotScreen(Screen):
 
     def render(self, surface):
         super().render(surface)
+        rule_key = self.cards.rule_key or ""
+        rule_name = "Luật Việt Nam" if rule_key == "vietnam" else "Normal"
         title = self.title_font.render("CHOOSE YOUR OPPONENT", True, settings.NEON_CYAN)
         surface.blit(title, title.get_rect(center=(surface.get_width() // 2, 46)))
         sub = self.subtitle_font.render(
-            "Click any portrait to launch immediately with that bot's rule & strength",
+            f"Rule: {rule_name}  •  Click a portrait to start",
             True,
             settings.CAPTION_COLOR,
         )

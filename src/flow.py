@@ -1,6 +1,6 @@
 """Navigation, dialogs and the save/leave guard."""
 from botChooser import BotChooser
-from botRoster import add_custom_bot
+from botRoster import add_custom_bot, bot_by_id
 from dialog import Dialog
 from evaluationService import EvaluationService
 from fileListView import FileListView
@@ -237,6 +237,8 @@ class GameFlow:
     def set_story_scene(self, story_scene):
         self.story_scene = story_scene
 
+    bot_rule_key = None
+
     # -- Story Mode -------------------------------------------------------
     def open_story(self):
         self.navigate(ScreenState.STORY)
@@ -331,6 +333,9 @@ class GameFlow:
 
     def _start_with_rule(self, rule, mode=PlayMode.SELF_PLAY):
         self.close_dialog()
+        if mode == PlayMode.COMPUTER:
+            self.open_bots(rule_key=rule.key)
+            return
         self.new_game(rule, mode)
 
     def new_game(self, rule=None, mode=None):
@@ -389,10 +394,22 @@ class GameFlow:
 
     def continue_game(self, name):
         self.reset_evaluation()
-        if self.session is not None:
-            self.session.load(name)
+        session = self.session
+        if session is not None:
+            session.load(name)
         if self.game is not None:
+            if session is not None and session.mode == PlayMode.COMPUTER:
+                bot = bot_by_id(session.bot_id, rule_key=self.game.board.rule.key)
+                session.bot_id = bot.bot_id
+                self.game.set_bot(bot)
+            else:
+                if session is not None:
+                    session.bot_id = None
+                self.game.set_bot(None)
             self.game.after_move(self.game.board)
+            # Normalize legacy saves: bot_id metadata may be added without board changes.
+            if session is not None and session.file_name is not None:
+                session.saved_state = session._state()
         self.navigate(ScreenState.GAME)
 
     def _open_save(self, name):
@@ -545,7 +562,10 @@ class GameFlow:
         complete()
 
     # -- bot roster & custom bots ------------------------------------------
-    def open_bots(self):
+    def open_bots(self, rule_key=None):
+        if rule_key is None:
+            rule_key = getattr(self, "bot_rule_key", None) or DEFAULT_RULE.key
+        self.bot_rule_key = rule_key
         self.navigate(ScreenState.BOTS)
 
     def start_vs_bot(self, bot):
@@ -556,7 +576,7 @@ class GameFlow:
         self.reset_evaluation()
         rule = rule_by_key(bot.rule_key)
         if self.session is not None:
-            self.session.start_new(PlayMode.COMPUTER)
+            self.session.start_new(PlayMode.COMPUTER, bot_id=bot.bot_id)
         if self.game is not None:
             self.game.new_game(rule, bot=bot)
         self.navigate(ScreenState.GAME)

@@ -5,14 +5,14 @@ from states import PlayMode
 
 
 class ModeScreen(Screen):
-    """Choose between playing the AI (Bot Screen) and two-player local match."""
+    """Choose between playing the AI and two-player local match."""
 
     def __init__(self, flow):
         super().__init__()
         self.flow = flow
         self.computer_button = Button(
             "Vs AI",
-            flow.open_bots,
+            lambda: flow.choose_rule(PlayMode.COMPUTER),
         )
         self.self_play_button = Button(
             "Local PvP",

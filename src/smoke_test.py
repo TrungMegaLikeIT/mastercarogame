@@ -110,9 +110,13 @@ def start_new_game(app, index=0, mode=PlayMode.SELF_PLAY):
     mode_screen = app.screens[ScreenState.MODE]
     if mode == PlayMode.COMPUTER:
         click(app, mode_screen.computer_button.rect.center)
+        assert app.dialog is not None
+        assert app.dialog.title == "Choose a rule"
+        choose_rule(app, index)
+        assert app.dialog is None
         assert app.state == ScreenState.BOTS
         bot_screen = app.screens[ScreenState.BOTS]
-        card = bot_screen.cards._card_rect(index)
+        card = bot_screen.cards._card_rect(0)
         click(app, (bot_screen.cards.rect.x + card.centerx, bot_screen.cards.rect.y + card.centery))
         assert app.state == ScreenState.GAME
         return

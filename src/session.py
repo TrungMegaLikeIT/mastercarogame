@@ -13,17 +13,22 @@ class GameSession:
         self.board = board
         self.store = store or SaveStore()
         self.mode = PlayMode.SELF_PLAY
+        self.bot_id = None
         self.file_path = None
         self.file_name = None
         self.saved_state = None
         self.last_autosave = 0.0
 
     def _state(self):
-        return {**self.board.to_state(), "mode": self.mode.value}
+        state = {**self.board.to_state(), "mode": self.mode.value}
+        if self.mode == PlayMode.COMPUTER and self.bot_id:
+            state["bot_id"] = self.bot_id
+        return state
 
-    def start_new(self, mode=PlayMode.SELF_PLAY):
+    def start_new(self, mode=PlayMode.SELF_PLAY, bot_id=None):
         self.store.delete_tmp()
         self.mode = mode
+        self.bot_id = bot_id if mode == PlayMode.COMPUTER else None
         self.file_path = None
         self.file_name = None
         self.saved_state = None
@@ -32,6 +37,8 @@ class GameSession:
     def load(self, name):
         state = self.store.load(name)
         self.mode = PlayMode.from_save(state)
+        bot_id = state.get("bot_id")
+        self.bot_id = bot_id if self.mode == PlayMode.COMPUTER and isinstance(bot_id, str) and bot_id else None
         self.board.load_state(state)
         self.file_name = name
         self.file_path = self.store.path(name)
